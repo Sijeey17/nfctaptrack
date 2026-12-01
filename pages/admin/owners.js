@@ -80,9 +80,6 @@ export default function OwnersPage(){
   }
 
   return <AdminShell>
-    <span className="brand-mark brand-icon">
-      <img src="/taptrack-icon.svg" alt="" />
-    </span>
     <div className="page-content">
       <div className="page-heading">
         <div>
