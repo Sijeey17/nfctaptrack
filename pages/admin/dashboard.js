@@ -53,9 +53,6 @@ export default function Dashboard() {
   const lost=items.filter(i=>i.status==="Lost").length, found=items.filter(i=>i.status==="Found").length;
 
   return<AdminShell>
-    <span className="brand-mark brand-icon">
-      <img src="/taptrack-icon.svg" alt="" />
-    </span>
     <div className="page-content">
       <div className="page-heading">
         <div>
