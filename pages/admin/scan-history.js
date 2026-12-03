@@ -172,7 +172,7 @@ export default function ScanHistory() {
           >
             <button
               className="button"
-              onClick={() => router.push("/admin")}
+              onClick={() => router.push("/admin/dashboard")}
             >
               <FiArrowLeft /> Dashboard
             </button>

@@ -282,7 +282,9 @@ export default function ItemPage() {
               fontSize: "30px",
             }}
           >
-            📍
+          <span className="brand-mark brand-icon">
+            <img src="/taptrack-icon.svg" alt="" />
+          </span>
           </div>
 
           <div>
@@ -401,10 +403,6 @@ export default function ItemPage() {
               textAlign: "center",
             }}
           >
-            <div style={{ fontSize: "30px", marginBottom: "12px" }}>
-              📍
-            </div>
-
             <h3
               style={{
                 color: "#65d49b",
