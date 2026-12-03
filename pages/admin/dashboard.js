@@ -14,7 +14,12 @@ import {
   FiBell,
   FiX,
   FiCheck,
-  FiMapPin
+  FiMapPin,
+  FiActivity,
+  FiClock,
+  FiExternalLink,
+  FiArrowRight,
+  FiFilter,
 } from "react-icons/fi";
 
 import supabase from "../../lib/supabase";
@@ -22,18 +27,35 @@ import AdminShell from "../../components/AdminShell";
 
 const PAGE_SIZE = 10;
 
-function badge(status = "") {
-  return `status-pill status-${status.toLowerCase()}`;
-}
+function formatDate(value) {
+  if (!value) return "Unknown date";
 
-function formatDate(date) {
-  return new Date(date).toLocaleString([], {
+  return new Date(value).toLocaleString([], {
     year: "numeric",
     month: "short",
     day: "numeric",
-    hour: "numeric",
-    minute: "2-digit"
+    hour: "2-digit",
+    minute: "2-digit",
   });
+}
+
+function getLocationLabel(status) {
+  const labels = {
+    shared: "Location shared",
+    denied: "Permission denied",
+    timeout: "Location timed out",
+    unavailable: "Location unavailable",
+    not_shared: "Not shared",
+  };
+
+  return labels[status] || "Location status unknown";
+}
+
+function getLocationClass(status) {
+  if (status === "shared") return "success";
+  if (status === "denied") return "warning";
+  if (status === "timeout" || status === "unavailable") return "danger";
+  return "neutral";
 }
 
 export default function Dashboard() {
@@ -42,169 +64,224 @@ export default function Dashboard() {
   const [items, setItems] = useState([]);
   const [owners, setOwners] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [recentScans, setRecentScans] = useState([]);
 
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [page, setPage] = useState(1);
+
   const [selected, setSelected] = useState(null);
   const [copied, setCopied] = useState(false);
-
-  // Notification states
   const [inboxOpen, setInboxOpen] = useState(false);
   const [notificationFilter, setNotificationFilter] = useState("All");
+
   const [browserPermission, setBrowserPermission] = useState("default");
-
+  const [loading, setLoading] = useState(true);
   const [loadingNotifications, setLoadingNotifications] = useState(true);
+  const [loadingScans, setLoadingScans] = useState(true);
 
-  // Load browser notification permission
   useEffect(() => {
-    if ("Notification" in window) {
-      setBrowserPermission(Notification.permission);
-    }
-  }, []);
-
-  // Load dashboard data and subscribe to live notifications
-  useEffect(() => {
+    let active = true;
     let notificationChannel;
 
     async function initializeDashboard() {
-      const {
-        data: { user }
-      } = await supabase.auth.getUser();
+      try {
+        if (typeof window !== "undefined" && "Notification" in window) {
+          setBrowserPermission(Notification.permission);
+        }
 
-      if (!user) {
-        router.push("/login");
-        return;
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          router.replace("/login");
+          return;
+        }
+
+        const [itemsResult, ownersResult, notificationsResult, scansResult] =
+          await Promise.all([
+            supabase.from("Items_Table").select("*").order("item_name"),
+            supabase.from("Owners_Table").select("*"),
+            supabase
+              .from("Notifications")
+              .select("*")
+              .order("created_at", { ascending: false }),
+            supabase
+              .from("NFC_Scans")
+              .select(
+                "id, item_code, item_name, scanned_at, location_status, latitude, longitude, accuracy_meters"
+              )
+              .order("scanned_at", { ascending: false })
+              .limit(5),
+          ]);
+
+        if (!active) return;
+
+        if (itemsResult.error) {
+          console.error("Could not load items:", itemsResult.error);
+        } else {
+          setItems(itemsResult.data || []);
+        }
+
+        if (ownersResult.error) {
+          console.error("Could not load owners:", ownersResult.error);
+        } else {
+          setOwners(ownersResult.data || []);
+        }
+
+        if (notificationsResult.error) {
+          console.error(
+            "Could not load notifications:",
+            notificationsResult.error
+          );
+        } else {
+          setNotifications(notificationsResult.data || []);
+        }
+
+        if (scansResult.error) {
+          console.error("Could not load recent scans:", scansResult.error);
+        } else {
+          setRecentScans(scansResult.data || []);
+        }
+      } catch (error) {
+        console.error("Dashboard initialization error:", error);
+      } finally {
+        if (active) {
+          setLoading(false);
+          setLoadingNotifications(false);
+          setLoadingScans(false);
+        }
       }
-
-      const [itemsResult, ownersResult, notificationsResult] =
-        await Promise.all([
-          supabase.from("Items_Table").select("*"),
-
-          supabase.from("Owners_Table").select("student_id"),
-
-          supabase
-            .from("Notifications")
-            .select("*")
-            .order("created_at", { ascending: false })
-        ]);
-
-      setItems(itemsResult.data || []);
-      setOwners(ownersResult.data || []);
-      setNotifications(notificationsResult.data || []);
-      setLoadingNotifications(false);
-
-      if (itemsResult.error) {
-        console.error("Items loading error:", itemsResult.error);
-      }
-
-      if (ownersResult.error) {
-        console.error("Owners loading error:", ownersResult.error);
-      }
-
-      if (notificationsResult.error) {
-        console.error(
-          "Notifications loading error:",
-          notificationsResult.error
-        );
-      }
-
-      // Listen for new notifications and read-status changes
-      notificationChannel = supabase
-        .channel("admin-notifications")
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "Notifications"
-          },
-          (payload) => {
-            if (payload.eventType === "INSERT") {
-              const newNotification = payload.new;
-
-              setNotifications((previous) => {
-                // Prevent duplicate entries
-                if (
-                  previous.some(
-                    (notification) =>
-                      notification.id === newNotification.id
-                  )
-                ) {
-                  return previous;
-                }
-
-                return [newNotification, ...previous];
-              });
-
-              // Show browser alert for new NFC scans
-              if (
-                "Notification" in window &&
-                Notification.permission === "granted"
-              ) {
-                try {
-                  const alert = new Notification("NFC TapTrack", {
-                    body: newNotification.message,
-                    icon: "/taptrack-icon.svg",
-                    tag: `nfc-${newNotification.id}`
-                  });
-
-                  alert.onclick = () => {
-                    window.focus();
-                    setInboxOpen(true);
-                    alert.close();
-                  };
-                } catch (error) {
-                  console.error(
-                    "Browser notification error:",
-                    error
-                  );
-                }
-              }
-            }
-
-            if (payload.eventType === "UPDATE") {
-              setNotifications((previous) =>
-                previous.map((notification) =>
-                  notification.id === payload.new.id
-                    ? payload.new
-                    : notification
-                )
-              );
-            }
-          }
-        )
-        .subscribe((status) => {
-          console.log("Notification subscription:", status);
-        });
     }
 
     initializeDashboard();
 
+    notificationChannel = supabase
+      .channel("admin-dashboard-realtime")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "Notifications",
+        },
+        (payload) => {
+          if (!active) return;
+
+          if (payload.eventType === "INSERT") {
+            const newNotification = payload.new;
+
+            setNotifications((previous) => {
+              if (previous.some((item) => item.id === newNotification.id)) {
+                return previous;
+              }
+
+              return [newNotification, ...previous];
+            });
+
+            if (
+              typeof window !== "undefined" &&
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              new Notification("NFC TapTrack", {
+                body:
+                  newNotification.message ||
+                  `New NFC scan: ${newNotification.item_name || "Unknown item"}`,
+              });
+            }
+          }
+
+          if (payload.eventType === "UPDATE") {
+            setNotifications((previous) =>
+              previous.map((item) =>
+                item.id === payload.new.id ? payload.new : item
+              )
+            );
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "NFC_Scans",
+        },
+        (payload) => {
+          if (!active) return;
+
+          setRecentScans((previous) => {
+            const updated = [
+              payload.new,
+              ...previous.filter((scan) => scan.id !== payload.new.id),
+            ];
+
+            return updated.slice(0, 5);
+          });
+        }
+      )
+      .subscribe();
+
     return () => {
+      active = false;
+
       if (notificationChannel) {
         supabase.removeChannel(notificationChannel);
       }
     };
   }, [router]);
 
-  // Notification calculations
+  const lost = items.filter((item) => item.status === "Lost").length;
+  const found = items.filter((item) => item.status === "Found").length;
   const unreadCount = notifications.filter(
     (notification) => !notification.is_read
   ).length;
 
-  const filteredNotifications = notifications.filter((notification) => {
+  const filteredItems = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return items.filter((item) => {
+      const matchesSearch =
+        !query ||
+        String(item.item_name || "").toLowerCase().includes(query) ||
+        String(item.item_code || "").toLowerCase().includes(query) ||
+        String(item.owner_id || "").toLowerCase().includes(query);
+
+      const matchesStatus =
+        statusFilter === "All" || item.status === statusFilter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [items, search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+
+  const currentPage = Math.min(page, totalPages);
+
+  const paginatedItems = filteredItems.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
+
+  const filteredNotifications = useMemo(() => {
     if (notificationFilter === "Unread") {
-      return !notification.is_read;
+      return notifications.filter((item) => !item.is_read);
     }
 
     if (notificationFilter === "Read") {
-      return notification.is_read;
+      return notifications.filter((item) => item.is_read);
     }
 
-    return true;
-  });
+    return notifications;
+  }, [notifications, notificationFilter]);
 
-  // Mark one notification as read
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter]);
+
   async function markAsRead(id) {
     const { error } = await supabase
       .from("Notifications")
@@ -213,69 +290,58 @@ export default function Dashboard() {
 
     if (error) {
       console.error("Could not mark notification as read:", error);
-      window.alert("Could not update notification. Please try again.");
       return;
     }
 
     setNotifications((previous) =>
-      previous.map((notification) =>
-        notification.id === id
-          ? { ...notification, is_read: true }
-          : notification
+      previous.map((item) =>
+        item.id === id ? { ...item, is_read: true } : item
       )
     );
   }
 
-  // Mark every unread notification as read
   async function markAllAsRead() {
-    if (unreadCount === 0) return;
-
     const { error } = await supabase
       .from("Notifications")
       .update({ is_read: true })
       .eq("is_read", false);
 
     if (error) {
-      console.error("Could not mark all as read:", error);
-      window.alert("Could not update notifications. Please try again.");
+      console.error("Could not mark all notifications as read:", error);
       return;
     }
 
     setNotifications((previous) =>
-      previous.map((notification) => ({
-        ...notification,
-        is_read: true
-      }))
+      previous.map((item) => ({ ...item, is_read: true }))
     );
   }
 
-  // Request permission for browser notifications
   async function enableBrowserNotifications() {
-    if (!("Notification" in window)) {
-      window.alert(
-        "Your browser does not support desktop notifications."
-      );
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      alert("Your browser does not support notifications.");
       return;
     }
 
-    try {
-      const permission = await Notification.requestPermission();
-      setBrowserPermission(permission);
+    const permission = await Notification.requestPermission();
+    setBrowserPermission(permission);
 
-      if (permission === "granted") {
-        new Notification("NFC TapTrack", {
-          body: "Browser notifications are now enabled!",
-          icon: "/taptrack-icon.svg"
-        });
-      }
-    } catch (error) {
-      console.error("Notification permission error:", error);
+    if (permission === "granted") {
+      new Notification("NFC TapTrack", {
+        body: "Browser notifications are now enabled!",
+      });
     }
   }
 
-  // Delete item
   async function deleteItem(code) {
-    if (!window.confirm(`Delete item ${code}?`)) return;
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this item? This action cannot be undone."
+    );
+
+    if (!confirmed) return;
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
     const { error } = await supabase
       .from("Items_Table")
@@ -283,128 +349,90 @@ export default function Dashboard() {
       .eq("item_code", code);
 
     if (error) {
-      window.alert("Could not delete the item. Please try again.");
+      console.error("Could not delete item:", error);
+      alert("Unable to delete this item. Please try again.");
       return;
     }
 
-    const {
-      data: { user }
-    } = await supabase.auth.getUser();
+    if (user) {
+      const { error: logError } = await supabase.from("Logs_Table").insert([
+        {
+          action: "Deleted Item",
+          item_code: code,
+          admin_email: user.email,
+        },
+      ]);
 
-    await supabase.from("Logs_Table").insert([
-      {
-        action: "Deleted Item",
-        item_code: code,
-        admin_email: user?.email
+      if (logError) {
+        console.error("Could not save deletion log:", logError);
       }
-    ]);
+    }
 
-    setItems((rows) =>
-      rows.filter((item) => item.item_code !== code)
+    setItems((previous) =>
+      previous.filter((item) => item.item_code !== code)
     );
   }
 
-  // Copy NFC link
   async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(
-        `${window.location.origin}/item/${selected.item_code}`
-      );
+    if (!selected) return;
 
+    const link = `${window.location.origin}/item/${selected.item_code}`;
+
+    try {
+      await navigator.clipboard.writeText(link);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      window.alert("Could not copy the link. Please copy it manually.");
+
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error("Could not copy NFC link:", error);
+      alert("Unable to copy the link. Please copy it manually.");
     }
   }
 
-  // Existing dashboard calculations
-  const filtered = useMemo(
-    () =>
-      items.filter((item) =>
-        [item.item_name, item.item_code, item.owner_id].some((value) =>
-          String(value || "")
-            .toLowerCase()
-            .includes(search.toLowerCase())
-        )
-      ),
-    [items, search]
-  );
+  function openNfcLink(item) {
+    setSelected(item);
+    setCopied(false);
+  }
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  function closeNfcLink() {
+    setSelected(null);
+    setCopied(false);
+  }
 
-  const visible = filtered.slice(
-    (page - 1) * PAGE_SIZE,
-    page * PAGE_SIZE
-  );
+  function renderStatus(status) {
+    const className =
+      status === "Lost"
+        ? "status-lost"
+        : status === "Found"
+        ? "status-found"
+        : "";
 
-  const lost = items.filter((item) => item.status === "Lost").length;
-  const found = items.filter((item) => item.status === "Found").length;
+    return <span className={`status-badge ${className}`}>{status || "Unknown"}</span>;
+  }
 
   return (
     <AdminShell>
-      <div className="page-content">
+      <div className="page-content dashboard-page">
         {/* PAGE HEADER */}
-        <div className="page-heading">
+        <div className="page-heading dashboard-heading">
           <div>
-            <div className="eyebrow">Good day, administrator</div>
-            <h1 className="page-title">Overview</h1>
-            <p className="page-subtitle">
-              A clear view of registered belongings and their current status.
+            <p className="dashboard-eyebrow">NFC TAPTRACK / ADMIN</p>
+            <h1>Dashboard</h1>
+            <p className="dashboard-subtitle">
+              Here's what's happening with your campus lost-and-found system.
             </p>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap"
-            }}
-          >
-            {/* NOTIFICATION BELL */}
+          <div className="dashboard-heading-actions">
             <button
-              type="button"
+              className="button button-secondary dashboard-notification-button"
               onClick={() => setInboxOpen(true)}
-              aria-label={`Notifications, ${unreadCount} unread`}
-              title="Open notification inbox"
-              style={{
-                position: "relative",
-                width: 46,
-                height: 46,
-                borderRadius: 12,
-                border: "1px solid var(--border, #dce5df)",
-                background: "var(--surface, #fff)",
-                color: "var(--text, #183b2b)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-                fontSize: 20
-              }}
+              type="button"
             >
               <FiBell />
-
+              <span>Notifications</span>
               {unreadCount > 0 && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: -7,
-                    right: -7,
-                    minWidth: 20,
-                    height: 20,
-                    padding: "0 5px",
-                    borderRadius: 20,
-                    background: "#dc3545",
-                    color: "#fff",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    border: "2px solid #fff"
-                  }}
-                >
+                <span className="dashboard-notification-count">
                   {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               )}
@@ -412,587 +440,554 @@ export default function Dashboard() {
 
             <button
               className="button"
-              onClick={() => router.push("/admin/scan-history")}
-            >
-              <FiMapPin /> GPS Scan History
-            </button>
-
-            <button
-              className="button button-primary"
               onClick={() => router.push("/admin/add-item")}
+              type="button"
             >
-              <FiPlus /> Register an item
+              <FiPlus />
+              Add Item
             </button>
           </div>
         </div>
 
         {/* STATISTICS */}
-        <div className="stats-grid">
-          {[
-            [
-              "Registered items",
-              items.length,
-              <FiPackage key="items" />,
-              "Across all item statuses"
-            ],
-            [
-              "Known owners",
-              owners.length,
-              <FiUsers key="owners" />,
-              "In the owner directory"
-            ],
-            [
-              "Reported lost",
-              lost,
-              <FiAlertCircle key="lost" />,
-              "Items needing attention"
-            ],
-            [
-              "Marked found",
-              found,
-              <FiCheckCircle key="found" />,
-              "Items already recovered"
-            ]
-          ].map(([label, value, icon, note]) => (
-            <div className="stat-card" key={label}>
-              <div className="stat-top">
-                <span>{label}</span>
-                <span className="stat-icon">{icon}</span>
-              </div>
-
-              <div className="stat-value">{value}</div>
-              <div className="stat-note">{note}</div>
+        <section className="stats-grid dashboard-stats">
+          <div className="stat-card">
+            <div className="stat-icon">
+              <FiPackage />
             </div>
-          ))}
-        </div>
-
-        {/* ITEM DIRECTORY */}
-        <section className="panel">
-          <div className="panel-head">
             <div>
-              <h2 className="panel-title">Item directory</h2>
-              <p className="panel-description">
-                Search records, update status, or open the NFC link for a tag.
-              </p>
-            </div>
-
-            <div className="toolbar">
-              <div className="search-box">
-                <FiSearch className="search-symbol" />
-
-                <input
-                  aria-label="Search items"
-                  placeholder="Search name, code, or owner ID"
-                  value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                    setPage(1);
-                  }}
-                />
-              </div>
+              <p>Total Items</p>
+              <h2>{loading ? "—" : items.length}</h2>
+              <span>Registered items</span>
             </div>
           </div>
 
-          <div className="panel-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th>Item code</th>
-                  <th>Owner ID</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {visible.map((item) => (
-                  <tr key={item.item_code}>
-                    <td>
-                      <span className="item-name">
-                        {item.item_name || "Unnamed item"}
-                      </span>
-                      <span className="cell-sub">Registered item</span>
-                    </td>
-
-                    <td className="mono">{item.item_code}</td>
-
-                    <td className="mono">{item.owner_id || "—"}</td>
-
-                    <td>
-                      <span className={badge(item.status)}>
-                        {item.status || "Unknown"}
-                      </span>
-                    </td>
-
-                    <td>
-                      <div className="actions">
-                        <button
-                          className="button button-small"
-                          title="Edit item"
-                          onClick={() =>
-                            router.push(`/admin/edit/${item.item_code}`)
-                          }
-                        >
-                          <FiEdit2 /> Edit
-                        </button>
-
-                        <button
-                          className="button button-small"
-                          title="NFC link"
-                          onClick={() => setSelected(item)}
-                        >
-                          <FiLink /> NFC link
-                        </button>
-
-                        <button
-                          className="button button-small button-danger"
-                          title="Delete item"
-                          onClick={() => deleteItem(item.item_code)}
-                        >
-                          <FiTrash2 />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {visible.length === 0 && (
-              <div className="table-empty">
-                {items.length
-                  ? "No items match your search."
-                  : "No items have been registered yet. Add your first item to get started."}
-              </div>
-            )}
+          <div className="stat-card">
+            <div className="stat-icon">
+              <FiUsers />
+            </div>
+            <div>
+              <p>Total Owners</p>
+              <h2>{loading ? "—" : owners.length}</h2>
+              <span>Registered owners</span>
+            </div>
           </div>
 
-          {filtered.length > 0 && (
-            <div className="pagination">
-              <span>
-                Showing {Math.min(filtered.length, (page - 1) * PAGE_SIZE + 1)}
-                –{Math.min(page * PAGE_SIZE, filtered.length)} of{" "}
-                {filtered.length} items
+          <div className="stat-card">
+            <div className="stat-icon">
+              <FiAlertCircle />
+            </div>
+            <div>
+              <p>Lost Items</p>
+              <h2>{loading ? "—" : lost}</h2>
+              <span>Items reported lost</span>
+            </div>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-icon">
+              <FiCheckCircle />
+            </div>
+            <div>
+              <p>Found Items</p>
+              <h2>{loading ? "—" : found}</h2>
+              <span>Items marked found</span>
+            </div>
+          </div>
+        </section>
+
+        {/* QUICK ACTIONS */}
+        <section className="dashboard-section">
+          <div className="dashboard-section-heading">
+            <div>
+              <h2>Quick Actions</h2>
+              <p>Jump straight to the tools you use most.</p>
+            </div>
+          </div>
+
+          <div className="dashboard-quick-actions">
+            <button
+              className="dashboard-action-card"
+              onClick={() => router.push("/admin/add-item")}
+              type="button"
+            >
+              <span className="dashboard-action-icon">
+                <FiPlus />
               </span>
+              <span className="dashboard-action-copy">
+                <strong>Add New Item</strong>
+                <small>Register an item and create its NFC link</small>
+              </span>
+              <FiArrowRight className="dashboard-action-arrow" />
+            </button>
 
-              <div className="page-numbers">
-                <button
-                  disabled={page === 1}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Previous
-                </button>
+            <button
+              className="dashboard-action-card"
+              onClick={() => router.push("/admin/owners")}
+              type="button"
+            >
+              <span className="dashboard-action-icon">
+                <FiUsers />
+              </span>
+              <span className="dashboard-action-copy">
+                <strong>Manage Owners</strong>
+                <small>View and manage registered owners</small>
+              </span>
+              <FiArrowRight className="dashboard-action-arrow" />
+            </button>
 
-                <button className="current">
-                  {page} / {pages}
-                </button>
+            <button
+              className="dashboard-action-card"
+              onClick={() => router.push("/admin/scan-history")}
+              type="button"
+            >
+              <span className="dashboard-action-icon">
+                <FiMapPin />
+              </span>
+              <span className="dashboard-action-copy">
+                <strong>GPS Scan History</strong>
+                <small>Review NFC scans and shared locations</small>
+              </span>
+              <FiArrowRight className="dashboard-action-arrow" />
+            </button>
+          </div>
+        </section>
 
-                <button
-                  disabled={page === pages}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Next
-                </button>
+        {/* RECENT NFC ACTIVITY */}
+        <section className="panel dashboard-activity-panel">
+          <div className="panel-head dashboard-panel-heading">
+            <div>
+              <div className="dashboard-heading-with-icon">
+                <FiActivity />
+                <h2>Recent NFC Activity</h2>
               </div>
+              <p>Latest recorded scans from your NFC tags.</p>
+            </div>
+
+            <button
+              className="button button-secondary button-small"
+              onClick={() => router.push("/admin/scan-history")}
+              type="button"
+            >
+              View Scan History <FiArrowRight />
+            </button>
+          </div>
+
+          {loadingScans ? (
+            <div className="dashboard-empty-state">
+              <span className="dashboard-loading-dot" />
+              Loading recent scans...
+            </div>
+          ) : recentScans.length === 0 ? (
+            <div className="dashboard-empty-state">
+              <FiActivity />
+              <strong>No NFC scans yet</strong>
+              <span>
+                Once someone scans an NFC tag, the latest activity will appear here.
+              </span>
+            </div>
+          ) : (
+            <div className="dashboard-activity-list">
+              {recentScans.map((scan) => {
+                const hasCoordinates =
+                  scan.latitude !== null &&
+                  scan.latitude !== undefined &&
+                  scan.longitude !== null &&
+                  scan.longitude !== undefined;
+
+                const mapsUrl = hasCoordinates
+                  ? `https://www.google.com/maps?q=${encodeURIComponent(
+                      `${scan.latitude},${scan.longitude}`
+                    )}`
+                  : null;
+
+                return (
+                  <div className="dashboard-activity-item" key={scan.id}>
+                    <div className="dashboard-activity-icon">
+                      <FiMapPin />
+                    </div>
+
+                    <div className="dashboard-activity-main">
+                      <strong>{scan.item_name || "Unnamed item"}</strong>
+                      <span className="dashboard-activity-code">
+                        Item Code: {scan.item_code || "—"}
+                      </span>
+                      <span className="dashboard-activity-date">
+                        <FiClock /> {formatDate(scan.scanned_at)}
+                      </span>
+                    </div>
+
+                    <div className="dashboard-activity-meta">
+                      <span
+                        className={`dashboard-location-status ${getLocationClass(
+                          scan.location_status
+                        )}`}
+                      >
+                        {getLocationLabel(scan.location_status)}
+                      </span>
+
+                      {mapsUrl ? (
+                        <a
+                          className="dashboard-map-link"
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          View location <FiExternalLink />
+                        </a>
+                      ) : (
+                        <span className="dashboard-no-location">
+                          No coordinates
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
 
-        {/* NFC LINK MODAL */}
-        {selected && (
-          <div
-            className="modal-backdrop"
-            onClick={() => setSelected(null)}
-          >
-            <section className="modal" onClick={(e) => e.stopPropagation()}>
-              <div className="modal-header">
-                <div>
-                  <div className="eyebrow">Tag destination</div>
-                  <h2>NFC link</h2>
-                </div>
+        {/* ITEM DIRECTORY */}
+        <section className="panel dashboard-items-panel">
+          <div className="panel-head dashboard-panel-heading">
+            <div>
+              <h2>Item Directory</h2>
+              <p>Search, manage, and generate NFC links for registered items.</p>
+            </div>
 
-                <button
-                  className="modal-close"
-                  onClick={() => setSelected(null)}
-                  aria-label="Close"
-                >
-                  ×
-                </button>
-              </div>
-
-              <p className="page-subtitle">
-                Write this link to the NFC tag for{" "}
-                <strong>{selected.item_name}</strong>.
-              </p>
-
-              <div className="link-field">
-                {typeof window !== "undefined"
-                  ? window.location.origin
-                  : ""}
-                /item/{selected.item_code}
-              </div>
-
-              <div
-                className="form-actions"
-                style={{ border: 0, margin: 0, padding: 0 }}
-              >
-                <button
-                  className="button"
-                  onClick={() => setSelected(null)}
-                >
-                  Close
-                </button>
-
-                <button
-                  className="button button-primary"
-                  onClick={copyLink}
-                >
-                  <FiLink />
-                  {copied ? "Copied" : "Copy link"}
-                </button>
-              </div>
-            </section>
+            <span className="dashboard-item-total">
+              {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
+            </span>
           </div>
-        )}
 
-        {/* NOTIFICATION INBOX */}
-        {inboxOpen && (
-          <div
-            className="modal-backdrop"
-            onClick={() => setInboxOpen(false)}
-            style={{ zIndex: 1000 }}
-          >
-            <section
-              className="modal"
-              onClick={(event) => event.stopPropagation()}
-              style={{
-                width: "min(650px, 94vw)",
-                maxWidth: 650,
-                maxHeight: "85vh",
-                display: "flex",
-                flexDirection: "column",
-                overflow: "hidden"
-              }}
-            >
-              {/* INBOX HEADER */}
-              <div className="modal-header">
-                <div>
-                  <div className="eyebrow">NFC activity center</div>
-
-                  <h2
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 9
-                    }}
-                  >
-                    <FiBell />
-                    Notifications
-                  </h2>
-
-                  <p className="page-subtitle">
-                    {unreadCount} unread notification
-                    {unreadCount !== 1 ? "s" : ""}
-                  </p>
-                </div>
-
+          <div className="dashboard-directory-toolbar">
+            <div className="search-box dashboard-search">
+              <FiSearch />
+              <input
+                type="text"
+                placeholder="Search item name, code, or owner ID..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search && (
                 <button
-                  className="modal-close"
-                  onClick={() => setInboxOpen(false)}
-                  aria-label="Close inbox"
+                  type="button"
+                  className="dashboard-clear-search"
+                  onClick={() => setSearch("")}
+                  aria-label="Clear search"
                 >
                   <FiX />
                 </button>
-              </div>
+              )}
+            </div>
 
-              {/* BROWSER ALERT SETTINGS */}
-              <div
-                style={{
-                  padding: "12px 0",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                  flexWrap: "wrap",
-                  borderBottom: "1px solid var(--border, #e1e8e3)"
-                }}
-              >
-                <div>
-                  <strong style={{ fontSize: 13 }}>
-                    Browser notifications
-                  </strong>
+            <div className="dashboard-status-filters">
+              <FiFilter />
+              {["All", "Lost", "Found"].map((status) => (
+                <button
+                  type="button"
+                  key={status}
+                  className={
+                    statusFilter === status
+                      ? "dashboard-filter-button active"
+                      : "dashboard-filter-button"
+                  }
+                  onClick={() => setStatusFilter(status)}
+                >
+                  {status}
+                </button>
+              ))}
+            </div>
+          </div>
 
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: "#84918a",
-                      marginTop: 3
-                    }}
-                  >
-                    {browserPermission === "granted"
-                      ? "Browser alerts are enabled."
-                      : browserPermission === "denied"
-                      ? "Notifications are blocked in your browser settings."
-                      : "Enable alerts when someone scans an NFC tag."}
-                  </div>
-                </div>
+          {loading ? (
+            <div className="dashboard-empty-state">Loading items...</div>
+          ) : filteredItems.length === 0 ? (
+            <div className="dashboard-empty-state">
+              <FiPackage />
+              <strong>No items found</strong>
+              <span>Try changing your search or status filter.</span>
+            </div>
+          ) : (
+            <>
+              <div className="table-container dashboard-table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Item</th>
+                      <th>Item Code</th>
+                      <th>Owner ID</th>
+                      <th>Status</th>
+                      <th className="dashboard-actions-heading">Actions</th>
+                    </tr>
+                  </thead>
 
-                {browserPermission !== "granted" &&
-                  browserPermission !== "denied" && (
-                    <button
-                      className="button button-small button-primary"
-                      onClick={enableBrowserNotifications}
-                    >
-                      Enable alerts
-                    </button>
-                  )}
+                  <tbody>
+                    {paginatedItems.map((item) => (
+                      <tr key={item.item_code}>
+                        <td>
+                          <strong>{item.item_name || "Unnamed item"}</strong>
+                        </td>
+                        <td>{item.item_code}</td>
+                        <td>{item.owner_id || "—"}</td>
+                        <td>{renderStatus(item.status)}</td>
+                        <td>
+                          <div className="dashboard-item-actions">
+                            <button
+                              type="button"
+                              className="action-button"
+                              title="Edit item"
+                              onClick={() =>
+                                router.push(
+                                  `/admin/edit/${encodeURIComponent(item.item_code)}`
+                                )
+                              }
+                            >
+                              <FiEdit2 />
+                            </button>
 
-                {browserPermission === "granted" && (
-                  <span
-                    style={{
-                      fontSize: 12,
-                      color: "#16834f",
-                      fontWeight: 700
-                    }}
-                  >
-                    <FiCheck
-                      style={{
-                        verticalAlign: "middle",
-                        marginRight: 4
-                      }}
-                    />
-                    Enabled
-                  </span>
-                )}
-              </div>
+                            <button
+                              type="button"
+                              className="action-button"
+                              title="Copy NFC link"
+                              onClick={() => openNfcLink(item)}
+                            >
+                              <FiLink />
+                            </button>
 
-              {/* FILTERS AND MARK ALL */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: "14px 0",
-                  flexWrap: "wrap"
-                }}
-              >
-                <div style={{ display: "flex", gap: 7 }}>
-                  {["All", "Unread", "Read"].map((filter) => (
-                    <button
-                      key={filter}
-                      onClick={() => setNotificationFilter(filter)}
-                      style={{
-                        padding: "7px 13px",
-                        borderRadius: 8,
-                        border:
-                          notificationFilter === filter
-                            ? "1px solid #198754"
-                            : "1px solid var(--border, #dce5df)",
-                        background:
-                          notificationFilter === filter
-                            ? "#198754"
-                            : "transparent",
-                        color:
-                          notificationFilter === filter ? "#fff" : "inherit",
-                        cursor: "pointer",
-                        fontSize: 12,
-                        fontWeight: 600
-                      }}
-                    >
-                      {filter}
-                    </button>
-                  ))}
-                </div>
-
-                {unreadCount > 0 && (
-                  <button
-                    onClick={markAllAsRead}
-                    style={{
-                      border: 0,
-                      background: "transparent",
-                      color: "#198754",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: "pointer"
-                    }}
-                  >
-                    Mark all as read
-                  </button>
-                )}
-              </div>
-
-              {/* NOTIFICATION LIST */}
-              <div
-                style={{
-                  overflowY: "auto",
-                  minHeight: 180,
-                  paddingRight: 3
-                }}
-              >
-                {loadingNotifications ? (
-                  <div className="table-empty">
-                    Loading notifications...
-                  </div>
-                ) : filteredNotifications.length === 0 ? (
-                  <div
-                    style={{
-                      textAlign: "center",
-                      padding: "45px 15px",
-                      color: "#87938b"
-                    }}
-                  >
-                    <FiBell size={34} style={{ marginBottom: 12 }} />
-
-                    <h3 style={{ margin: "0 0 7px", color: "inherit" }}>
-                      No notifications
-                    </h3>
-
-                    <p style={{ fontSize: 12, margin: 0 }}>
-                      {notificationFilter === "All"
-                        ? "NFC scan notifications will appear here."
-                        : `You have no ${notificationFilter.toLowerCase()} notifications.`}
-                    </p>
-                  </div>
-                ) : (
-                  <div style={{ display: "grid", gap: 9 }}>
-                    {filteredNotifications.map((notification) => (
-                      <div
-                        key={notification.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "flex-start",
-                          gap: 12,
-                          padding: 14,
-                          borderRadius: 11,
-                          border: "1px solid var(--border, #e1e8e3)",
-                          background: notification.is_read
-                            ? "transparent"
-                            : "rgba(25, 135, 84, 0.07)"
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: 37,
-                            height: 37,
-                            minWidth: 37,
-                            borderRadius: 10,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            background: "rgba(25, 135, 84, 0.12)",
-                            color: "#198754"
-                          }}
-                        >
-                          <FiPackage size={18} />
-                        </div>
-
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 7,
-                              flexWrap: "wrap"
-                            }}
-                          >
-                            <strong style={{ fontSize: 13 }}>
-                              {notification.item_name}
-                            </strong>
-
-                            {!notification.is_read && (
-                              <span
-                                style={{
-                                  width: 7,
-                                  height: 7,
-                                  borderRadius: "50%",
-                                  background: "#198754"
-                                }}
-                              />
-                            )}
+                            <button
+                              type="button"
+                              className="action-button danger"
+                              title="Delete item"
+                              onClick={() => deleteItem(item.item_code)}
+                            >
+                              <FiTrash2 />
+                            </button>
                           </div>
-
-                          <p
-                            style={{
-                              fontSize: 12,
-                              lineHeight: 1.5,
-                              color: "var(--muted, #84918a)",
-                              margin: "5px 0"
-                            }}
-                          >
-                            {notification.message}
-                          </p>
-
-                          <div
-                            style={{
-                              fontSize: 11,
-                              color: "#89958e"
-                            }}
-                          >
-                            Item code: {notification.item_code}
-                          </div>
-
-                          <div
-                            style={{
-                              fontSize: 10,
-                              color: "#89958e",
-                              marginTop: 4
-                            }}
-                          >
-                            {formatDate(notification.created_at)}
-                          </div>
-                        </div>
-
-                        {!notification.is_read && (
-                          <button
-                            onClick={() => markAsRead(notification.id)}
-                            title="Mark as read"
-                            aria-label="Mark notification as read"
-                            style={{
-                              border: "1px solid var(--border, #dce5df)",
-                              borderRadius: 8,
-                              background: "transparent",
-                              padding: 8,
-                              cursor: "pointer",
-                              color: "#198754"
-                            }}
-                          >
-                            <FiCheck />
-                          </button>
-                        )}
-                      </div>
+                        </td>
+                      </tr>
                     ))}
-                  </div>
-                )}
+                  </tbody>
+                </table>
               </div>
 
-              {/* INBOX FOOTER */}
-              <div
-                style={{
-                  borderTop: "1px solid var(--border, #e1e8e3)",
-                  marginTop: 12,
-                  paddingTop: 12,
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center"
-                }}
-              >
-                <span style={{ fontSize: 11, color: "#87938b" }}>
-                  {notifications.length} total notifications
+              <div className="pagination dashboard-pagination">
+                <span>
+                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(currentPage * PAGE_SIZE, filteredItems.length)} of{" "}
+                  {filteredItems.length}
                 </span>
 
-                <button
-                  className="button button-small"
-                  onClick={() => setInboxOpen(false)}
-                >
-                  Close inbox
-                </button>
+                <div>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage((value) => Math.max(1, value - 1))}
+                  >
+                    Previous
+                  </button>
+
+                  <span className="dashboard-page-number">
+                    {currentPage} / {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    disabled={currentPage >= totalPages}
+                    onClick={() =>
+                      setPage((value) => Math.min(totalPages, value + 1))
+                    }
+                  >
+                    Next
+                  </button>
+                </div>
               </div>
-            </section>
-          </div>
-        )}
+            </>
+          )}
+        </section>
       </div>
+
+      {/* NFC LINK MODAL */}
+      {selected && (
+        <div className="modal-overlay" onClick={closeNfcLink}>
+          <div
+            className="modal dashboard-nfc-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="modal-close"
+              onClick={closeNfcLink}
+              aria-label="Close"
+            >
+              <FiX />
+            </button>
+
+            <div className="dashboard-modal-icon">
+              <FiLink />
+            </div>
+
+            <h2>NFC Item Link</h2>
+            <p>Copy this link and write it to your NFC sticker.</p>
+
+            <div className="dashboard-nfc-item-details">
+              <span>Item Name</span>
+              <strong>{selected.item_name}</strong>
+              <span>Item Code</span>
+              <strong>{selected.item_code}</strong>
+            </div>
+
+            <div className="dashboard-copy-link">
+              <span>
+                {typeof window !== "undefined"
+                  ? `${window.location.origin}/item/${selected.item_code}`
+                  : `/item/${selected.item_code}`}
+              </span>
+              <button type="button" onClick={copyLink}>
+                {copied ? <FiCheck /> : <FiLink />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+            </div>
+
+            <p className="dashboard-modal-note">
+              Anyone who scans this link can view the item's public NFC page.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* NOTIFICATION INBOX */}
+      {inboxOpen && (
+        <div className="modal-overlay" onClick={() => setInboxOpen(false)}>
+          <div
+            className="modal dashboard-inbox-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="dashboard-inbox-header">
+              <div>
+                <h2>Notifications</h2>
+                <p>
+                  {unreadCount} unread{" "}
+                  {unreadCount === 1 ? "notification" : "notifications"}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setInboxOpen(false)}
+                aria-label="Close notifications"
+              >
+                <FiX />
+              </button>
+            </div>
+
+            <div className="dashboard-browser-alert">
+              <div>
+                <strong>Browser notifications</strong>
+                <span>
+                  Get alerts when new NFC scans are recorded while this dashboard is open.
+                </span>
+              </div>
+
+              {browserPermission === "granted" ? (
+                <span className="dashboard-permission-enabled">
+                  <FiCheck /> Enabled
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={enableBrowserNotifications}
+                >
+                  Enable
+                </button>
+              )}
+            </div>
+
+            <div className="dashboard-inbox-toolbar">
+              <div className="dashboard-status-filters">
+                {["All", "Unread", "Read"].map((filter) => (
+                  <button
+                    type="button"
+                    key={filter}
+                    className={
+                      notificationFilter === filter
+                        ? "dashboard-filter-button active"
+                        : "dashboard-filter-button"
+                    }
+                    onClick={() => setNotificationFilter(filter)}
+                  >
+                    {filter}
+                  </button>
+                ))}
+              </div>
+
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  className="dashboard-mark-all"
+                  onClick={markAllAsRead}
+                >
+                  <FiCheck /> Mark all read
+                </button>
+              )}
+            </div>
+
+            <div className="dashboard-notification-list">
+              {loadingNotifications ? (
+                <div className="dashboard-empty-state">
+                  Loading notifications...
+                </div>
+              ) : filteredNotifications.length === 0 ? (
+                <div className="dashboard-empty-state">
+                  <FiBell />
+                  <strong>You're all caught up</strong>
+                  <span>No notifications in this category.</span>
+                </div>
+              ) : (
+                filteredNotifications.map((notification) => (
+                  <div
+                    className={`dashboard-notification-item ${
+                      !notification.is_read ? "unread" : ""
+                    }`}
+                    key={notification.id}
+                  >
+                    <div className="dashboard-notification-icon">
+                      <FiBell />
+                    </div>
+
+                    <div className="dashboard-notification-copy">
+                      <strong>
+                        {notification.item_name || "NFC Scan Notification"}
+                      </strong>
+                      <p>
+                        {notification.message || "A new NFC scan was recorded."}
+                      </p>
+                      <span>{formatDate(notification.created_at)}</span>
+                    </div>
+
+                    {!notification.is_read && (
+                      <button
+                        type="button"
+                        className="dashboard-mark-read"
+                        onClick={() => markAsRead(notification.id)}
+                        title="Mark as read"
+                        aria-label="Mark notification as read"
+                      >
+                        <FiCheck />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </AdminShell>
   );
 }
