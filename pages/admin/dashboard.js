@@ -13,7 +13,8 @@ import {
   FiPlus,
   FiBell,
   FiX,
-  FiCheck
+  FiCheck,
+  FiMapPin
 } from "react-icons/fi";
 
 import supabase from "../../lib/supabase";
@@ -407,6 +408,13 @@ export default function Dashboard() {
                   {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               )}
+            </button>
+
+            <button
+              className="button"
+              onClick={() => router.push("/admin/scan-history")}
+            >
+              <FiMapPin /> GPS Scan History
             </button>
 
             <button
