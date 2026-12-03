@@ -111,3 +111,332 @@
   color: #64748b;
   font-size: 13px;
 }
+
+
+/* =========================================
+   NFC TAPTRACK - RESPONSIVE SCAN HISTORY
+========================================= */
+
+.scan-history-page {
+  width: 100%;
+  min-width: 0;
+}
+
+.scan-history-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.scan-history-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scan-history-stats {
+  margin-bottom: 24px;
+}
+
+/* PANEL */
+
+.scan-history-panel {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.scan-history-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.scan-history-toolbar {
+  min-width: 220px;
+}
+
+.scan-history-search {
+  width: 100%;
+}
+
+.scan-history-search input {
+  width: 100%;
+  min-width: 0;
+}
+
+.scan-history-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 20px 18px;
+}
+
+.scan-history-error {
+  margin: 0 20px 16px;
+  padding: 12px 15px;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+/* DESKTOP TABLE */
+
+.scan-history-desktop {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.scan-history-mobile {
+  display: none;
+}
+
+.scan-table-responsive {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scan-history-table {
+  width: 100%;
+  min-width: 850px;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+.scan-history-table th,
+.scan-history-table td {
+  padding: 14px 16px;
+  text-align: left;
+}
+
+.scan-coordinates {
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* MOBILE CARD COMPONENTS */
+
+.scan-mobile-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 0 16px 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.scan-mobile-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #edf0ed;
+}
+
+.scan-mobile-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.scan-mobile-item-icon {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #d1fae5;
+  color: #047857;
+  border-radius: 10px;
+  font-size: 17px;
+}
+
+.scan-mobile-item h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+  color: #064e3b;
+  overflow-wrap: anywhere;
+}
+
+.scan-mobile-item .cell-sub {
+  display: block;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.scan-mobile-card .status-pill {
+  flex-shrink: 0;
+  white-space: normal;
+  text-align: center;
+  max-width: 125px;
+  font-size: 10px;
+}
+
+.scan-mobile-details {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 15px 0;
+}
+
+.scan-mobile-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.scan-mobile-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #84918a;
+  font-size: 11px;
+}
+
+.scan-mobile-detail strong {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.scan-mobile-map-button {
+  width: 100%;
+  justify-content: center;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.scan-history-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #84918a;
+  margin-top: 18px;
+  line-height: 1.7;
+}
+
+.scan-history-privacy svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+  .scan-history-panel-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .scan-history-toolbar {
+    width: 100%;
+  }
+
+  .scan-history-search {
+    max-width: 100%;
+  }
+}
+
+/* MOBILE */
+
+@media (max-width: 650px) {
+  .scan-history-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .scan-history-actions {
+    width: 100%;
+  }
+
+  .scan-history-actions button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .scan-history-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .scan-history-desktop {
+    display: none;
+  }
+
+  .scan-history-mobile {
+    display: block;
+  }
+
+  .scan-history-panel-head {
+    padding: 18px 16px;
+  }
+
+  .scan-history-filters {
+    padding: 0 16px 16px;
+  }
+
+  .scan-history-filters button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .scan-history-pagination {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .scan-history-pagination .page-numbers {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .scan-history-pagination .page-numbers button {
+    flex: 1;
+  }
+}
+
+/* SMALL PHONES */
+
+@media (max-width: 380px) {
+  .scan-mobile-card {
+    margin-left: 10px;
+    margin-right: 10px;
+    padding: 13px;
+  }
+
+  .scan-mobile-card-top {
+    flex-direction: column;
+  }
+
+  .scan-mobile-card .status-pill {
+    max-width: 100%;
+  }
+
+  .scan-history-actions {
+    flex-direction: column;
+  }
+
+  .scan-history-actions button {
+    width: 100%;
+  }
+}

@@ -1,12 +1,8 @@
+
 import dynamic from "next/dynamic";
-
-const ScanMap = dynamic(
-  () => import("../../components/ScanMap"),
-  { ssr: false }
-);
-
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
+
 import {
   FiArrowLeft,
   FiMapPin,
@@ -19,6 +15,11 @@ import {
 
 import supabase from "../../lib/supabase";
 import AdminShell from "../../components/AdminShell";
+
+const ScanMap = dynamic(
+  () => import("../../components/ScanMap"),
+  { ssr: false }
+);
 
 const PAGE_SIZE = 10;
 
@@ -46,6 +47,25 @@ function statusLabel(status) {
   return labels[status] || status || "Unknown";
 }
 
+function hasCoordinates(scan) {
+  return (
+    scan.latitude !== null &&
+    scan.latitude !== undefined &&
+    scan.longitude !== null &&
+    scan.longitude !== undefined &&
+    Number.isFinite(Number(scan.latitude)) &&
+    Number.isFinite(Number(scan.longitude))
+  );
+}
+
+function openMap(scan) {
+  if (!hasCoordinates(scan)) return;
+
+  const url = `https://www.google.com/maps?q=${scan.latitude},${scan.longitude}`;
+
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 export default function ScanHistory() {
   const router = useRouter();
 
@@ -57,7 +77,8 @@ export default function ScanHistory() {
   const [filter, setFilter] = useState("All");
   const [page, setPage] = useState(1);
 
-  async function loadScans() {
+  // LOAD SCAN HISTORY
+  const loadScans = useCallback(async () => {
     setLoading(true);
     setErrorMessage("");
 
@@ -91,36 +112,39 @@ export default function ScanHistory() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [router]);
 
   useEffect(() => {
     loadScans();
-  }, []);
+  }, [loadScans]);
 
+  // STATISTICS
   const sharedCount = scans.filter(
-    (scan) => scan.location_status === "shared"
+    (scan) => scan.location_status === "shared" && hasCoordinates(scan)
   ).length;
 
-  const notSharedCount = scans.filter(
-    (scan) => scan.location_status !== "shared"
-  ).length;
+  const notSharedCount = scans.length - sharedCount;
 
+  // SEARCH AND FILTER
   const filteredScans = useMemo(() => {
     return scans.filter((scan) => {
+      const searchValue = search.toLowerCase();
+
       const matchesSearch = [
         scan.item_name,
         scan.item_code,
         scan.location_status
       ].some((value) =>
-        String(value || "")
-          .toLowerCase()
-          .includes(search.toLowerCase())
+        String(value || "").toLowerCase().includes(searchValue)
       );
 
       const matchesFilter =
         filter === "All" ||
-        (filter === "Shared" && scan.location_status === "shared") ||
-        (filter === "Not shared" && scan.location_status !== "shared");
+        (filter === "Shared" &&
+          scan.location_status === "shared" &&
+          hasCoordinates(scan)) ||
+        (filter === "Not shared" &&
+          !(scan.location_status === "shared" && hasCoordinates(scan)));
 
       return matchesSearch && matchesFilter;
     });
@@ -136,51 +160,40 @@ export default function ScanHistory() {
     page * PAGE_SIZE
   );
 
-  function openMap(scan) {
-    if (scan.latitude == null || scan.longitude == null) return;
-
-    const url = `https://www.google.com/maps?q=${scan.latitude},${scan.longitude}`;
-
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-
-  function hasCoordinates(scan) {
-    return (
-      scan.latitude !== null &&
-      scan.latitude !== undefined &&
-      scan.longitude !== null &&
-      scan.longitude !== undefined
-    );
-  }
+  // Keep page number valid when filters change
+  useEffect(() => {
+    if (page > pages) {
+      setPage(pages);
+    }
+  }, [page, pages]);
 
   return (
     <AdminShell>
-      <div className="page-content">
+      <div className="page-content scan-history-page">
 
         {/* HEADER */}
-        <div className="page-heading">
+        <div className="page-heading scan-history-heading">
           <div>
-            <div className="eyebrow">NFC activity monitoring</div>
+            <div className="eyebrow">
+              NFC activity monitoring
+            </div>
 
-            <h1 className="page-title">GPS Scan History</h1>
+            <h1 className="page-title">
+              GPS Scan History
+            </h1>
 
             <p className="page-subtitle">
               Review NFC scans and voluntarily shared visitor locations.
             </p>
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              gap: 10,
-              flexWrap: "wrap"
-            }}
-          >
+          <div className="scan-history-actions">
             <button
               className="button"
               onClick={() => router.push("/admin/dashboard")}
             >
-              <FiArrowLeft /> Dashboard
+              <FiArrowLeft />
+              Dashboard
             </button>
 
             <button
@@ -188,13 +201,15 @@ export default function ScanHistory() {
               onClick={loadScans}
               disabled={loading}
             >
-              <FiRefreshCw /> Refresh
+              <FiRefreshCw />
+              {loading ? "Refreshing..." : "Refresh"}
             </button>
           </div>
         </div>
 
         {/* STATISTICS */}
-        <div className="stats-grid">
+        <div className="stats-grid scan-history-stats">
+
           <div className="stat-card">
             <div className="stat-top">
               <span>Total scans</span>
@@ -203,8 +218,13 @@ export default function ScanHistory() {
               </span>
             </div>
 
-            <div className="stat-value">{scans.length}</div>
-            <div className="stat-note">Recorded NFC scans</div>
+            <div className="stat-value">
+              {scans.length}
+            </div>
+
+            <div className="stat-note">
+              Recorded NFC scans
+            </div>
           </div>
 
           <div className="stat-card">
@@ -215,7 +235,10 @@ export default function ScanHistory() {
               </span>
             </div>
 
-            <div className="stat-value">{sharedCount}</div>
+            <div className="stat-value">
+              {sharedCount}
+            </div>
+
             <div className="stat-note">
               Scans with saved coordinates
             </div>
@@ -229,27 +252,36 @@ export default function ScanHistory() {
               </span>
             </div>
 
-            <div className="stat-value">{notSharedCount}</div>
+            <div className="stat-value">
+              {notSharedCount}
+            </div>
+
             <div className="stat-note">
-              Other location statuses
+              Scans without usable shared coordinates
             </div>
           </div>
-        </div>
-            <ScanMap scans={scans} />
-        {/* SCAN TABLE */}
-        <section className="panel">
 
-          <div className="panel-head">
+        </div>
+
+        {/* GPS MAP */}
+        <ScanMap scans={scans} />
+
+        {/* SCAN HISTORY PANEL */}
+        <section className="panel scan-history-panel">
+
+          <div className="panel-head scan-history-panel-head">
             <div>
-              <h2 className="panel-title">NFC scan records</h2>
+              <h2 className="panel-title">
+                NFC scan records
+              </h2>
 
               <p className="panel-description">
                 View scan dates, item details, and available locations.
               </p>
             </div>
 
-            <div className="toolbar">
-              <div className="search-box">
+            <div className="toolbar scan-history-toolbar">
+              <div className="search-box scan-history-search">
                 <FiSearch className="search-symbol" />
 
                 <input
@@ -265,14 +297,7 @@ export default function ScanHistory() {
           </div>
 
           {/* FILTERS */}
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              padding: "0 20px 18px",
-              flexWrap: "wrap"
-            }}
-          >
+          <div className="scan-history-filters">
             {["All", "Shared", "Not shared"].map((option) => (
               <button
                 key={option}
@@ -291,107 +316,213 @@ export default function ScanHistory() {
             ))}
           </div>
 
-          <div className="panel-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th>Scan date</th>
-                  <th>Location status</th>
-                  <th>Coordinates</th>
-                  <th>Accuracy</th>
-                  <th>Map</th>
-                </tr>
-              </thead>
+          {/* ERROR MESSAGE */}
+          {errorMessage && (
+            <div className="scan-history-error">
+              {errorMessage}
+            </div>
+          )}
 
-              <tbody>
-                {visibleScans.map((scan) => {
-                  const coordinatesAvailable = hasCoordinates(scan);
+          {/* DESKTOP TABLE */}
+          <div className="scan-history-desktop">
+            <div className="scan-table-responsive">
+              <table className="scan-history-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Scan date</th>
+                    <th>Location status</th>
+                    <th>Coordinates</th>
+                    <th>Accuracy</th>
+                    <th>Map</th>
+                  </tr>
+                </thead>
 
-                  return (
-                    <tr key={scan.id}>
-                      <td>
-                        <span className="item-name">
+                <tbody>
+                  {visibleScans.map((scan) => {
+                    const coordinatesAvailable = hasCoordinates(scan);
+
+                    return (
+                      <tr key={scan.id}>
+                        <td>
+                          <span className="item-name">
+                            {scan.item_name || "Unnamed item"}
+                          </span>
+
+                          <span className="cell-sub mono">
+                            {scan.item_code}
+                          </span>
+                        </td>
+
+                        <td>
+                          {formatDate(scan.scanned_at)}
+                        </td>
+
+                        <td>
+                          <span
+                            className={
+                              scan.location_status === "shared" &&
+                              coordinatesAvailable
+                                ? "status-pill status-found"
+                                : "status-pill status-lost"
+                            }
+                          >
+                            {statusLabel(scan.location_status)}
+                          </span>
+                        </td>
+
+                        <td className="mono scan-coordinates">
+                          {coordinatesAvailable ? (
+                            <>
+                              <div>
+                                {Number(scan.latitude).toFixed(6)}
+                              </div>
+
+                              <div>
+                                {Number(scan.longitude).toFixed(6)}
+                              </div>
+                            </>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+
+                        <td>
+                          {scan.accuracy_meters != null
+                            ? `±${Number(scan.accuracy_meters).toFixed(1)} m`
+                            : "—"}
+                        </td>
+
+                        <td>
+                          <button
+                            className="button button-small"
+                            disabled={!coordinatesAvailable}
+                            onClick={() => openMap(scan)}
+                            title="Open location in Google Maps"
+                          >
+                            <FiExternalLink />
+                            View map
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* MOBILE CARD LAYOUT */}
+          <div className="scan-history-mobile">
+
+            {visibleScans.map((scan) => {
+              const coordinatesAvailable = hasCoordinates(scan);
+
+              return (
+                <article
+                  className="scan-mobile-card"
+                  key={scan.id}
+                >
+                  <div className="scan-mobile-card-top">
+                    <div className="scan-mobile-item">
+                      <span className="scan-mobile-item-icon">
+                        <FiPackage />
+                      </span>
+
+                      <div>
+                        <h3>
                           {scan.item_name || "Unnamed item"}
-                        </span>
+                        </h3>
 
                         <span className="cell-sub mono">
                           {scan.item_code}
                         </span>
-                      </td>
+                      </div>
+                    </div>
 
-                      <td>
-                        <span>{formatDate(scan.scanned_at)}</span>
-                      </td>
+                    <span
+                      className={
+                        scan.location_status === "shared" &&
+                        coordinatesAvailable
+                          ? "status-pill status-found"
+                          : "status-pill status-lost"
+                      }
+                    >
+                      {statusLabel(scan.location_status)}
+                    </span>
+                  </div>
 
-                      <td>
-                        <span
-                          className={
-                            scan.location_status === "shared"
-                              ? "status-pill status-found"
-                              : "status-pill status-lost"
-                          }
-                        >
-                          {statusLabel(scan.location_status)}
-                        </span>
-                      </td>
+                  <div className="scan-mobile-details">
 
-                      <td className="mono">
-                        {coordinatesAvailable ? (
-                          <div style={{ fontSize: 12 }}>
-                            <div>
-                              {Number(scan.latitude).toFixed(6)}
-                            </div>
+                    <div className="scan-mobile-detail">
+                      <span className="scan-mobile-label">
+                        <FiClock /> Scan date
+                      </span>
 
-                            <div>
-                              {Number(scan.longitude).toFixed(6)}
-                            </div>
-                          </div>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
+                      <strong>
+                        {formatDate(scan.scanned_at)}
+                      </strong>
+                    </div>
 
-                      <td>
+                    <div className="scan-mobile-detail">
+                      <span className="scan-mobile-label">
+                        <FiMapPin /> Coordinates
+                      </span>
+
+                      <strong className="mono">
+                        {coordinatesAvailable
+                          ? `${Number(scan.latitude).toFixed(5)}, ${Number(scan.longitude).toFixed(5)}`
+                          : "Not available"}
+                      </strong>
+                    </div>
+
+                    <div className="scan-mobile-detail">
+                      <span className="scan-mobile-label">
+                        Location accuracy
+                      </span>
+
+                      <strong>
                         {scan.accuracy_meters != null
-                          ? `±${Number(scan.accuracy_meters).toFixed(1)} m`
-                          : "—"}
-                      </td>
+                          ? `±${Number(scan.accuracy_meters).toFixed(1)} meters`
+                          : "Not available"}
+                      </strong>
+                    </div>
 
-                      <td>
-                        <button
-                          className="button button-small"
-                          disabled={!coordinatesAvailable}
-                          onClick={() => openMap(scan)}
-                          title="Open location in Google Maps"
-                        >
-                          <FiExternalLink />
-                          View map
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </div>
 
-            {!loading && visibleScans.length === 0 && (
-              <div className="table-empty">
-                {errorMessage ||
-                  "No scan records found. NFC scans will appear here."}
-              </div>
-            )}
+                  <button
+                    className="button button-small scan-mobile-map-button"
+                    disabled={!coordinatesAvailable}
+                    onClick={() => openMap(scan)}
+                  >
+                    <FiExternalLink />
+                    View location in Google Maps
+                  </button>
+                </article>
+              );
+            })}
 
-            {loading && (
-              <div className="table-empty">
-                Loading NFC scan history...
-              </div>
-            )}
           </div>
+
+          {/* LOADING */}
+          {loading && (
+            <div className="table-empty">
+              Loading NFC scan history...
+            </div>
+          )}
+
+          {/* EMPTY STATE */}
+          {!loading && visibleScans.length === 0 && (
+            <div className="table-empty">
+              {errorMessage
+                ? "Please try refreshing the page."
+                : "No scan records found. NFC scans will appear here."}
+            </div>
+          )}
 
           {/* PAGINATION */}
           {filteredScans.length > 0 && (
-            <div className="pagination">
+            <div className="pagination scan-history-pagination">
               <span>
                 Showing{" "}
                 {Math.min(
@@ -409,39 +540,33 @@ export default function ScanHistory() {
               <div className="page-numbers">
                 <button
                   disabled={page === 1}
-                  onClick={() => setPage(page - 1)}
+                  onClick={() => setPage((current) => current - 1)}
                 >
                   Previous
                 </button>
 
-                <button className="current">
+                <button className="current" disabled>
                   {page} / {pages}
                 </button>
 
                 <button
                   disabled={page === pages}
-                  onClick={() => setPage(page + 1)}
+                  onClick={() => setPage((current) => current + 1)}
                 >
                   Next
                 </button>
               </div>
             </div>
           )}
+
         </section>
 
         {/* PRIVACY NOTE */}
-        <p
-          style={{
-            fontSize: 12,
-            color: "#84918a",
-            marginTop: 18,
-            lineHeight: 1.7
-          }}
-        >
-          <FiMapPin style={{ verticalAlign: "middle" }} /> Locations
-          are displayed only when visitors voluntarily share their
-          coordinates. A scan can still be recorded without location
-          sharing.
+        <p className="scan-history-privacy">
+          <FiMapPin />
+          Locations are displayed only when visitors voluntarily share
+          their coordinates. A scan can still be recorded without
+          location sharing.
         </p>
 
       </div>
