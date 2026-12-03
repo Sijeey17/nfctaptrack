@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import supabase from "../../lib/supabase";
 
 export default function ItemPage() {
-  const [locationToken, setLocationToken] = useState(null);
   const router = useRouter();
   const { code } = router.query;
 
@@ -13,6 +12,7 @@ export default function ItemPage() {
 
   // NFC scan states
   const [scanId, setScanId] = useState(null);
+  const [locationToken, setLocationToken] = useState(null);
   const [scanMessage, setScanMessage] = useState(
     "Recording your scan..."
   );
@@ -24,13 +24,11 @@ export default function ItemPage() {
     "Your location will only be shared if you choose to allow it."
   );
 
-  // Prevent duplicate scan requests
   const scanStartedFor = useRef(null);
 
+  // Load item and record NFC scan
   useEffect(() => {
     if (!router.isReady || !code) return;
-
-    //let cancelled = false;
 
     async function loadItem() {
       setLoading(true);
@@ -49,8 +47,6 @@ export default function ItemPage() {
         .eq("item_code", code)
         .maybeSingle();
 
-      //if (cancelled) return;
-
       if (error || !data) {
         console.error("Item loading error:", error);
         setLoading(false);
@@ -60,7 +56,7 @@ export default function ItemPage() {
       setItem(data);
       setLoading(false);
 
-      // Record the scan immediately, without waiting for GPS permission.
+      // Prevent duplicate scan requests
       if (scanStartedFor.current === code) return;
       scanStartedFor.current = code;
 
@@ -81,58 +77,49 @@ export default function ItemPage() {
           throw new Error(result.message || "Unable to record scan.");
         }
 
-        if (!cancelled) {
-          setScanId(result.scan_id);
-          setLocationToken(result.location_token);
-          setScanMessage("Your scan has been recorded successfully.");
-        }
+        setScanId(result.scan_id);
+        setLocationToken(result.location_token);
+        setScanMessage("Your scan has been recorded successfully.");
       } catch (error) {
         console.error("NFC scan error:", error);
 
-        if (!cancelled) {
-          setScanMessage(
-            "We couldn't record your scan. Please try refreshing the page."
-          );
-        }
+        setScanMessage(
+          "We couldn't record your scan. Please refresh the page."
+        );
 
         scanStartedFor.current = null;
       }
     }
 
     loadItem();
-
-    // return () => {
-    //   cancelled = true;
-    // };
   }, [router.isReady, code]);
 
-  // Save the visitor's location to the scan record.
-  // This endpoint will be implemented in Step 5.
-  async function saveLocation(scan_id, payload) {
-  const response = await fetch("/api/nfc-location", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      scan_id,
-      location_token: locationToken,
-      ...payload,
-    }),
-  });
+  // Save optional location
+  async function saveLocation(payload) {
+    const response = await fetch("/api/nfc-location", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        scan_id: scanId,
+        location_token: locationToken,
+        ...payload,
+      }),
+    });
 
-  const result = await response.json();
+    const result = await response.json();
 
-  if (!response.ok || !result.success) {
-    throw new Error(result.message || "Unable to save location.");
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Unable to save location.");
+    }
+
+    return result;
   }
 
-  return result;
-}
-
-  // Request GPS only after the visitor presses the button.
-  function shareLocation() {
-    if (!scanId) {
+  // Request location only when visitor clicks the button
+  async function shareLocation() {
+    if (!scanId || !locationToken) {
       setLocationMessage(
         "Please wait until your scan has been recorded."
       );
@@ -140,32 +127,32 @@ export default function ItemPage() {
     }
 
     if (!navigator.geolocation) {
-      setLocationStatus("unavailable");
-      setLocationMessage(
-        "Location services are not supported by this browser."
-      );
+      try {
+        await saveLocation({
+          location_status: "unavailable",
+        });
 
-      saveLocation(scanId, {
-        location_status: "unavailable",
-      }).catch(console.error);
-
+        setLocationStatus("unavailable");
+        setLocationMessage(
+          "Location services are not supported. Your scan is still recorded."
+        );
+      } catch (error) {
+        console.error(error);
+        setLocationMessage("Unable to save location status. Please try again.");
+      }
       return;
     }
 
     setSharingLocation(true);
-    setLocationMessage("Waiting for location permission...");
+    setLocationMessage("Waiting for your location permission...");
 
     navigator.geolocation.getCurrentPosition(
       async (position) => {
-        const latitude = position.coords.latitude;
-        const longitude = position.coords.longitude;
-        const accuracy = position.coords.accuracy;
-
         try {
-          await saveLocation(scanId, {
-            latitude,
-            longitude,
-            accuracy_meters: accuracy,
+          await saveLocation({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy_meters: position.coords.accuracy,
             location_status: "shared",
           });
 
@@ -176,7 +163,7 @@ export default function ItemPage() {
         } catch (error) {
           console.error("GPS save error:", error);
           setLocationMessage(
-            "We received your location, but couldn't save it. Please try again."
+            "We received your location but couldn't save it. Please try again."
           );
         } finally {
           setSharingLocation(false);
@@ -190,22 +177,25 @@ export default function ItemPage() {
         if (error.code === 1) {
           status = "denied";
           message =
-            "Location permission was declined. No location was saved, but your scan is recorded.";
+            "Location permission was declined. Your scan is still recorded.";
         } else if (error.code === 3) {
           status = "timeout";
           message =
             "The location request timed out. Your scan is still recorded.";
         }
 
-        setLocationStatus(status);
-        setLocationMessage(message);
-
         try {
-          await saveLocation(scanId, {
+          await saveLocation({
             location_status: status,
           });
+
+          setLocationStatus(status);
+          setLocationMessage(message);
         } catch (saveError) {
           console.error("Location status save error:", saveError);
+          setLocationMessage(
+            "We couldn't save the location status. Your scan is still recorded."
+          );
         } finally {
           setSharingLocation(false);
         }
@@ -218,294 +208,319 @@ export default function ItemPage() {
     );
   }
 
-  // LOADING UI
+  // Shared page styles
+  const pageStyle = {
+    minHeight: "100vh",
+    background: "linear-gradient(135deg, #071b13, #10291e, #071b13)",
+    color: "#e5eee8",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "40px 20px",
+    fontFamily: "Arial, sans-serif",
+  };
+
+  const cardStyle = {
+    width: "100%",
+    maxWidth: "790px",
+    backgroundColor: "#14251d",
+    border: "1px solid #294235",
+    borderRadius: "24px",
+    overflow: "hidden",
+    boxShadow: "0 20px 50px rgba(0,0,0,0.3)",
+  };
+
+  // Loading screen
   if (loading) {
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          background: "linear-gradient(to right, #f7f3e8, #d9f0a3)",
-        }}
-      >
-        <h1>Loading...</h1>
+      <div style={pageStyle}>
+        <h2 style={{ color: "#27ae78" }}>Loading TapTrack...</h2>
       </div>
     );
   }
 
-  // ITEM NOT FOUND UI
+  // Item not found
   if (!item) {
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          background: "linear-gradient(to right, #f7f3e8, #d9f0a3)",
-        }}
-      >
-        <div
-          style={{
-            backgroundColor: "white",
-            padding: "40px",
-            borderRadius: "15px",
-            boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
-            textAlign: "center",
-          }}
-        >
+      <div style={pageStyle}>
+        <div style={{ ...cardStyle, padding: "40px", textAlign: "center" }}>
           <h1>Item Not Found</h1>
-          <p>The item you scanned does not exist.</p>
+          <p style={{ color: "#a9bdb0" }}>
+            The item you scanned does not exist.
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "linear-gradient(to right, #f7f3e8, #d9f0a3)",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        padding: "20px",
-      }}
-    >
-      {/* HEADER */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}
-      >
-        <h1 style={{ color: "#222", fontSize: "32px" }}>
-          NFC TapTrack
-        </h1>
-      </div>
+    <div style={pageStyle}>
 
-      {/* CENTER CONTENT */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          flex: 1,
-        }}
-      >
+      {/* MAIN CARD */}
+      <main style={cardStyle}>
+
+        {/* GREEN HEADER */}
         <div
           style={{
-            width: "700px",
-            maxWidth: "100%",
-            backgroundColor: "#f8f8e8",
-            borderRadius: "15px",
-            overflow: "hidden",
-            boxShadow: "0 5px 15px rgba(0,0,0,0.2)",
-            margin: "20px 0",
+            background: "linear-gradient(120deg, #209d70, #24a779)",
+            padding: "35px 45px",
+            display: "flex",
+            alignItems: "center",
+            gap: "18px",
           }}
         >
-          {/* IMAGE SECTION */}
           <div
             style={{
-              height: "250px",
-              backgroundImage:
-                "url('https://images.unsplash.com/photo-1516321318423-f06f85e504b3?q=80&w=1200&auto=format&fit=crop')",
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-              position: "relative",
+              width: "55px",
+              height: "55px",
+              borderRadius: "15px",
+              backgroundColor: "rgba(0,0,0,0.15)",
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              fontSize: "30px",
             }}
           >
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                backgroundColor: "rgba(0,0,0,0.45)",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "center",
-                alignItems: "center",
-                color: "white",
-                textAlign: "center",
-                padding: "20px",
-              }}
-            >
-              <h2>Lost Item Detected</h2>
-
-              <p style={{ maxWidth: "500px", lineHeight: "1.6" }}>
-                This item belongs to someone.
-                Please surrender this item to the
-                STI COLLEGE CALOOCAN.
-              </p>
-            </div>
+            📍
           </div>
 
-          {/* ITEM INFO */}
-          <div style={{ padding: "35px" }}>
-            <div style={{ marginBottom: "20px" }}>
-              <p style={{ color: "gray", marginBottom: "5px" }}>
-                Item Code
-              </p>
-              <h2>{item.item_code}</h2>
-            </div>
+          <div>
+            <h2 style={{ margin: 0, color: "white", fontSize: "22px" }}>
+              TapTrack
+            </h2>
+            <p style={{ margin: "7px 0 0", color: "#d7f5e7" }}>
+              Campus lost & found
+            </p>
+          </div>
+        </div>
 
-            <div style={{ marginBottom: "20px" }}>
-              <p style={{ color: "gray", marginBottom: "5px" }}>
-                Item Name
-              </p>
-              <h2>{item.item_name}</h2>
-            </div>
+        {/* ITEM INFORMATION */}
+        <div style={{ padding: "38px 35px" }}>
 
-            <div
+          <p
+            style={{
+              color: "#27ae78",
+              fontSize: "13px",
+              fontWeight: "bold",
+              letterSpacing: "1.5px",
+              margin: "0 0 16px",
+            }}
+          >
+            NFC ITEM IDENTIFICATION
+          </p>
+
+          <h1
+            style={{
+              fontSize: "34px",
+              fontWeight: "500",
+              margin: "0 0 18px",
+              color: "#f0f5f1",
+            }}
+          >
+            {item.item_name}
+          </h1>
+
+          <p
+            style={{
+              color: "#a9bdb0",
+              fontSize: "16px",
+              lineHeight: "1.8",
+              margin: "0 0 25px",
+            }}
+          >
+            This item is registered with NFC TapTrack. If you found it,
+            please hand it to the campus lost and found desk so it can
+            be returned to its owner.
+          </p>
+
+          {/* ITEM STATUS */}
+          <div
+            style={{
+              backgroundColor: "#1b3025",
+              padding: "18px 20px",
+              borderRadius: "12px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              flexWrap: "wrap",
+              marginBottom: "25px",
+            }}
+          >
+            <span style={{ color: "#b6c8bc" }}>
+              Current item status
+            </span>
+
+            <span
               style={{
-                backgroundColor: "#222",
-                color: "white",
-                padding: "15px",
-                borderRadius: "10px",
-                textAlign: "center",
-                marginTop: "20px",
+                backgroundColor: "#174b35",
+                color: "#80e5ad",
+                padding: "8px 15px",
+                borderRadius: "25px",
+                fontWeight: "bold",
+                fontSize: "14px",
               }}
             >
-              <h2>Status: {item.status}</h2>
+              ● {item.status}
+            </span>
+          </div>
+
+          {/* ITEM CODE */}
+          <p
+            style={{
+              color: "#82998a",
+              fontSize: "13px",
+              marginBottom: "30px",
+            }}
+          >
+            Item reference · {item.item_code}
+          </p>
+
+          {/* SCAN MESSAGE */}
+          <div
+            style={{
+              borderTop: "1px solid #294235",
+              paddingTop: "22px",
+              marginBottom: "22px",
+              color: "#a9bdb0",
+              fontSize: "13px",
+            }}
+          >
+            <span style={{ color: "#27ae78" }}>● </span>
+            {scanMessage}
+          </div>
+
+          {/* OPTIONAL GPS PANEL */}
+          <div
+            style={{
+              backgroundColor: "#192e23",
+              border: "1px solid #31513e",
+              borderRadius: "15px",
+              padding: "25px",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ fontSize: "30px", marginBottom: "12px" }}>
+              📍
             </div>
 
-            {/* SCAN STATUS */}
+            <h3
+              style={{
+                color: "#65d49b",
+                margin: "0 0 12px",
+                fontSize: "19px",
+              }}
+            >
+              Help Us Locate This Item
+            </h3>
+
             <p
               style={{
-                color: "#555",
-                fontSize: "13px",
-                textAlign: "center",
-                marginTop: "18px",
+                color: "#a9bdb0",
+                fontSize: "14px",
+                lineHeight: "1.8",
+                margin: "0 0 20px",
               }}
             >
-              {scanMessage}
+              You may voluntarily share your current location to help
+              the owner or campus staff identify where this item was
+              scanned. Your location will only be shared if you grant
+              permission.
             </p>
 
-            {/* OPTIONAL GPS LOCATION PANEL */}
-            <div
+            <button
+              onClick={shareLocation}
+              disabled={
+                sharingLocation ||
+                !scanId ||
+                !locationToken ||
+                locationStatus !== "not_shared"
+              }
               style={{
-                backgroundColor: "#ffffff",
-                border: "1px solid #d5dfc5",
-                borderRadius: "12px",
-                padding: "22px",
-                marginTop: "20px",
-                textAlign: "center",
-              }}
-            >
-              <div style={{ fontSize: "30px" }}>📍</div>
-
-              <h3 style={{ color: "#245c3a", margin: "10px 0" }}>
-                Help Us Locate This Item
-              </h3>
-
-              <p
-                style={{
-                  color: "#555",
-                  fontSize: "14px",
-                  lineHeight: "1.6",
-                }}
-              >
-                You may voluntarily share your current location
-                to help the owner or campus staff identify where
-                this item was scanned. Your location will only
-                be shared if you grant permission.
-              </p>
-
-              <button
-                onClick={shareLocation}
-                disabled={
+                backgroundColor:
+                  locationStatus === "shared" ? "#286b4d" : "#209d70",
+                color: "white",
+                border: "none",
+                borderRadius: "9px",
+                padding: "15px 25px",
+                fontSize: "15px",
+                fontWeight: "bold",
+                cursor:
                   sharingLocation ||
                   !scanId ||
                   !locationToken ||
                   locationStatus !== "not_shared"
-                }
-                style={{
-                  backgroundColor:
-                    locationStatus === "shared" ? "#6b8f71" : "#176b45",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "8px",
-                  padding: "13px 22px",
-                  fontSize: "15px",
-                  fontWeight: "bold",
-                  cursor:
-                    sharingLocation || !scanId ||
-                    locationStatus === "shared"
-                      ? "not-allowed"
-                      : "pointer",
-                  opacity:
-                    sharingLocation || !scanId ||
-                    locationStatus === "shared"
-                      ? 0.65
-                      : 1,
-                  width: "100%",
-                  maxWidth: "280px",
-                }}
-              >
-                {sharingLocation
-                  ? "Getting Location..."
-                  : locationStatus === "shared"
-                  ? "Location Shared ✓"
-                  : "Share My Location"}
-              </button>
+                    ? "not-allowed"
+                    : "pointer",
+                opacity:
+                  sharingLocation ||
+                  !scanId ||
+                  !locationToken ||
+                  locationStatus !== "not_shared"
+                    ? 0.65
+                    : 1,
+                width: "100%",
+                maxWidth: "300px",
+              }}
+            >
+              {sharingLocation
+                ? "Getting Location..."
+                : locationStatus === "shared"
+                ? "Location Shared ✓"
+                : locationStatus !== "not_shared"
+                ? "Location Not Shared"
+                : "Share My Location"}
+            </button>
 
-              <p
-                style={{
-                  color: "#666",
-                  fontSize: "12px",
-                  lineHeight: "1.5",
-                  marginTop: "12px",
-                }}
-              >
-                {locationMessage}
-              </p>
+            <p
+              style={{
+                color: "#a9bdb0",
+                fontSize: "12px",
+                lineHeight: "1.6",
+                margin: "15px 0 0",
+              }}
+            >
+              {locationMessage}
+            </p>
 
-              <p
-                style={{
-                  color: "#888",
-                  fontSize: "11px",
-                  marginTop: "8px",
-                }}
-              >
-                Optional. You can continue without sharing your location.
-              </p>
-            </div>
+            <p
+              style={{
+                color: "#71877a",
+                fontSize: "11px",
+                margin: "10px 0 0",
+              }}
+            >
+              Optional. You can continue without sharing your location.
+            </p>
           </div>
         </div>
-      </div>
 
-      {/* FOOTER */}
-      <div
+        {/* CARD FOOTER */}
+        <div
+          style={{
+            borderTop: "1px solid #294235",
+            padding: "22px 35px",
+            color: "#a9bdb0",
+            fontSize: "13px",
+          }}
+        >
+          <span style={{ color: "#27ae78" }}>✓ </span>
+          Thank you for helping return this belonging.
+        </div>
+      </main>
+
+      {/* PAGE FOOTER */}
+      <footer
         style={{
-          display: "flex",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "15px",
-          marginTop: "20px",
-          fontSize: "14px",
-          color: "#333",
+          textAlign: "center",
+          color: "#82998b",
+          fontSize: "13px",
+          marginTop: "55px",
         }}
       >
-        <div>
-          <h4>Help</h4>
-          <p>Customer Support</p>
-          <p>Terms &amp; Conditions</p>
-          <p>Privacy Policy</p>
-        </div>
-
-        <div style={{ textAlign: "center" }}>
-          <p>© 2026 NFC TapTrack</p>
-          <p>All Rights Reserved</p>
-        </div>
-
-        <div>
-          <h4>Contact</h4>
-          <p>Tel: +63 09123456789</p>
-          <p>Email: nfctaptrack@gmail.com</p>
-        </div>
-      </div>
+        © 2026 NFC TapTrack
+      </footer>
     </div>
   );
 }
