@@ -46,7 +46,6 @@ function statusLabel(status) {
   return labels[status] || status || "Unknown";
 }
 
-<ScanMap scans={scans} />
 export default function ScanHistory() {
   const router = useRouter();
 
@@ -236,7 +235,7 @@ export default function ScanHistory() {
             </div>
           </div>
         </div>
-
+            <ScanMap scans={scans} />
         {/* SCAN TABLE */}
         <section className="panel">
 
