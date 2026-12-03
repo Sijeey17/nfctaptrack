@@ -201,9 +201,9 @@ export default function ItemPage() {
         }
       },
       {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0,
+        enableHighAccuracy: false,
+        timeout: 30000,
+        maximumAge: 10000,
       }
     );
   }
