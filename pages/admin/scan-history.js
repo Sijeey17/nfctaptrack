@@ -1,3 +1,9 @@
+import dynamic from "next/dynamic";
+
+const ScanMap = dynamic(
+  () => import("../../components/ScanMap"),
+  { ssr: false }
+);
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
@@ -40,6 +46,7 @@ function statusLabel(status) {
   return labels[status] || status || "Unknown";
 }
 
+<ScanMap scans={scans} />
 export default function ScanHistory() {
   const router = useRouter();
 
