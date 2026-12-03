@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import supabase from "../../lib/supabase";
 
 export default function ItemPage() {
+  const [locationToken, setLocationToken] = useState(null);
   const router = useRouter();
   const { code } = router.query;
 
@@ -35,6 +36,7 @@ export default function ItemPage() {
       setLoading(true);
       setItem(null);
       setScanId(null);
+      setLocationToken(null);
       setScanMessage("Recording your scan...");
       setLocationStatus("not_shared");
       setLocationMessage(
@@ -81,6 +83,7 @@ export default function ItemPage() {
 
         if (!cancelled) {
           setScanId(result.scan_id);
+          setLocationToken(result.location_token);
           setScanMessage("Your scan has been recorded successfully.");
         }
       } catch (error) {
@@ -106,25 +109,26 @@ export default function ItemPage() {
   // Save the visitor's location to the scan record.
   // This endpoint will be implemented in Step 5.
   async function saveLocation(scan_id, payload) {
-    const response = await fetch("/api/nfc-location", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        scan_id,
-        ...payload,
-      }),
-    });
+  const response = await fetch("/api/nfc-location", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      scan_id,
+      location_token: locationToken,
+      ...payload,
+    }),
+  });
 
-    const result = await response.json();
+  const result = await response.json();
 
-    if (!response.ok || !result.success) {
-      throw new Error(result.message || "Unable to save location.");
-    }
-
-    return result;
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Unable to save location.");
   }
+
+  return result;
+}
 
   // Request GPS only after the visitor presses the button.
   function shareLocation() {
@@ -414,7 +418,8 @@ export default function ItemPage() {
                 disabled={
                   sharingLocation ||
                   !scanId ||
-                  locationStatus === "shared"
+                  !locationToken ||
+                  locationStatus !== "not_shared"
                 }
                 style={{
                   backgroundColor:
