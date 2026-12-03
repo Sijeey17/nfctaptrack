@@ -106,7 +106,7 @@ export default async function handler(req, res) {
       .update(locationData)
       .eq("id", String(scan_id))
       .eq("location_token", location_token)
-      .eq("location_status", "not_shared")
+      .in("location_status", ["not_shared", "timeout", "unavailable", "denied",])
       .select("id, location_status")
       .maybeSingle();
 

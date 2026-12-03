@@ -435,7 +435,7 @@ export default function ItemPage() {
                 sharingLocation ||
                 !scanId ||
                 !locationToken ||
-                locationStatus !== "not_shared"
+                locationStatus === "shared"
               }
               style={{
                 backgroundColor:
@@ -450,14 +450,14 @@ export default function ItemPage() {
                   sharingLocation ||
                   !scanId ||
                   !locationToken ||
-                  locationStatus !== "not_shared"
+                  locationStatus === "shared"
                     ? "not-allowed"
                     : "pointer",
                 opacity:
                   sharingLocation ||
                   !scanId ||
                   !locationToken ||
-                  locationStatus !== "not_shared"
+                  locationStatus === "shared"
                     ? 0.65
                     : 1,
                 width: "100%",
@@ -468,8 +468,12 @@ export default function ItemPage() {
                 ? "Getting Location..."
                 : locationStatus === "shared"
                 ? "Location Shared ✓"
-                : locationStatus !== "not_shared"
-                ? "Location Not Shared"
+                : locationStatus === "timeout"
+                ? "Try Sharing Location Again"
+                : locationStatus === "denied"
+                ? "Try Again"
+                : locationStatus === "unavailable"
+                ? "Retry Location Sharing"
                 : "Share My Location"}
             </button>
 
