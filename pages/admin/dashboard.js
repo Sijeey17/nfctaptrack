@@ -830,7 +830,7 @@ export default function Dashboard() {
               onClick={closeNfcLink}
               aria-label="Close"
             >
-              <FiX />
+              <FiX/>
             </button>
 
             <div className="dashboard-modal-icon">

@@ -120,6 +120,7 @@ export default function EditItem() {
         entityType: "item",
         entityId: itemCode,
         itemCode,
+        ownerId,
         details: {
           item_name: updatedName,
           owner_id: ownerId,

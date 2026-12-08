@@ -63,6 +63,7 @@ export default function OwnersPage(){
       action: editingId ? "Updated Owner" : "Added Owner",
       entityType: "owner",
       entityId: studentId.trim(),
+      ownerId: studentId.trim(),
       details: {
         owner_name: name.trim(),
         student_id: studentId.trim(),
@@ -141,6 +142,7 @@ export default function OwnersPage(){
         action: "Deleted Owner",
         entityType: "owner",
         entityId: owner.student_id,
+        ownerId: owner.student_id,
         details: {
           owner_name: owner.name,
           student_id: owner.student_id,

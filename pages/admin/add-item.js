@@ -110,13 +110,14 @@ export default function AddItem() {
         entityType: "item",
         entityId: itemCode,
         itemCode,
+        ownerId: ownerId.trim(),
         details: {
           item_name: itemName.trim(),
           owner_id: ownerId.trim(),
           status,
           registered_at: new Date().toISOString(),
         },
-      });
+    });
 
       if (auditError) {
         setMessage(
