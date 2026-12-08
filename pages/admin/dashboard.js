@@ -1,4 +1,5 @@
-
+import ConfirmModal from "../../components/ConfirmModal";
+import { logAdminAction } from "../../lib/auditLog";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import {
@@ -60,6 +61,9 @@ function getLocationClass(status) {
 
 export default function Dashboard() {
   const router = useRouter();
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   const [items, setItems] = useState([]);
   const [owners, setOwners] = useState([]);
@@ -332,45 +336,48 @@ export default function Dashboard() {
     }
   }
 
-  async function deleteItem(code) {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this item? This action cannot be undone."
-    );
+  function deleteItem(item) {
+    setDeleteTarget(item);
+  }
 
-    if (!confirmed) return;
+  async function confirmDeleteItem() {
+    if (!deleteTarget || deletingItem) return;
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    setDeletingItem(true);
 
-    const { error } = await supabase
-      .from("Items_Table")
-      .delete()
-      .eq("item_code", code);
+    const item = deleteTarget;
 
-    if (error) {
+    try {
+      const { error } = await supabase
+        .from("Items_Table")
+        .delete()
+        .eq("item_code", item.item_code);
+
+      if (error) throw error;
+
+      await logAdminAction({
+        action: "Deleted Item",
+        entityType: "item",
+        entityId: item.item_code,
+        itemCode: item.item_code,
+        details: {
+          item_name: item.item_name,
+          owner_id: item.owner_id,
+          previous_status: item.status,
+        },
+      });
+
+      setItems((previous) =>
+        previous.filter((row) => row.item_code !== item.item_code)
+      );
+
+      setDeleteTarget(null);
+    } catch (error) {
       console.error("Could not delete item:", error);
       alert("Unable to delete this item. Please try again.");
-      return;
+    } finally {
+      setDeletingItem(false);
     }
-
-    if (user) {
-      const { error: logError } = await supabase.from("Logs_Table").insert([
-        {
-          action: "Deleted Item",
-          item_code: code,
-          admin_email: user.email,
-        },
-      ]);
-
-      if (logError) {
-        console.error("Could not save deletion log:", logError);
-      }
-    }
-
-    setItems((previous) =>
-      previous.filter((item) => item.item_code !== code)
-    );
   }
 
   async function copyLink() {
@@ -684,7 +691,7 @@ export default function Dashboard() {
 
             <div className="dashboard-status-filters">
               <FiFilter />
-              {["All", "Lost", "Found"].map((status) => (
+              {["All", ...new Set(items.map((item) => item.status).filter(Boolean)),].map((status) => (
                 <button
                   type="button"
                   key={status}
@@ -760,7 +767,7 @@ export default function Dashboard() {
                               type="button"
                               className="action-button danger"
                               title="Delete item"
-                              onClick={() => deleteItem(item.item_code)}
+                              onClick={() => deleteItem(item)}
                             >
                               <FiTrash2 />
                             </button>
@@ -988,6 +995,22 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={!!deleteTarget}
+        title="Delete this item?"
+        message={
+          deleteTarget
+            ? `You are about to permanently delete "${deleteTarget.item_name}" (Item Code: ${deleteTarget.item_code}). This cannot be undone.`
+            : ""
+        }
+        confirmText="Delete Item"
+        cancelText="Keep Item"
+        danger
+        busy={deletingItem}
+        onCancel={() => !deletingItem && setDeleteTarget(null)}
+        onConfirm={confirmDeleteItem}
+      />
     </AdminShell>
   );
 }

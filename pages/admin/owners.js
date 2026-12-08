@@ -1,3 +1,5 @@
+import ConfirmModal from "../../components/ConfirmModal";
+import { logAdminAction } from "../../lib/auditLog";
 import { useEffect,useMemo,useState } from "react";
 import { useRouter } from "next/router";
 import { FiSearch,FiMail,FiPhone,FiEdit2,FiTrash2,FiPlus } from "react-icons/fi";
@@ -6,6 +8,8 @@ import AdminShell from "../../components/AdminShell";
 
 const PAGE_SIZE=9;
 export default function OwnersPage(){
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingOwner, setDeletingOwner] = useState(false);
   const router=useRouter();
   const [owners,setOwners]=useState([]);
   const [search,setSearch]=useState("");
@@ -49,7 +53,32 @@ export default function OwnersPage(){
     setBusy(false);
     if(result.error){setNotice(result.error.message||"Could not save this owner.");
       return;
-    }setNotice(editingId?"Owner details updated.":"Owner added to the directory.");
+    }
+    
+    const previousOwner = editingId
+      ? owners.find((owner) => owner.student_id === editingId)
+      : null;
+
+    await logAdminAction({
+      action: editingId ? "Updated Owner" : "Added Owner",
+      entityType: "owner",
+      entityId: studentId.trim(),
+      details: {
+        owner_name: name.trim(),
+        student_id: studentId.trim(),
+        contact: contact.trim(),
+        email: email.trim(),
+        previous_values: previousOwner
+          ? {
+              name: previousOwner.name,
+              contact: previousOwner.contact,
+              email: previousOwner.owner_email,
+            }
+          : null,
+      },
+    });
+    
+    setNotice(editingId?"Owner details updated.":"Owner added to the directory.");
     clear();
     const {data}=await supabase.from("Owners_Table").select("*");setOwners(data||[]);
   }
@@ -63,20 +92,79 @@ export default function OwnersPage(){
     window.scrollTo({top:0,behavior:"smooth"});
   }
 
-  async function remove(id){
-    if(!window.confirm("Delete this owner and all items linked to their student ID?"))return;
-    const first=await supabase.from("Items_Table").delete().eq("owner_id",id);
-    if(first.error){
-      setNotice("Could not remove linked items. Owner was not deleted.");
-      return;
+  function remove(id) {
+    const owner = owners.find((item) => item.student_id === id);
+
+    if (owner) {
+      setDeleteTarget(owner);
     }
-    const second=await supabase.from("Owners_Table").delete().eq("student_id",id);
-    if(second.error){
-      setNotice("Linked items were removed, but the owner could not be deleted.");
-      return;
+  }
+
+  async function confirmRemoveOwner() {
+    if (!deleteTarget || deletingOwner) return;
+
+    setDeletingOwner(true);
+
+    const owner = deleteTarget;
+
+    try {
+      // First, retrieve linked items for the audit record.
+      const { data: linkedItems, error: lookupError } = await supabase
+        .from("Items_Table")
+        .select("item_code, item_name")
+        .eq("owner_id", owner.student_id);
+
+      if (lookupError) throw lookupError;
+
+      // Delete linked items.
+      const { error: itemsError } = await supabase
+        .from("Items_Table")
+        .delete()
+        .eq("owner_id", owner.student_id);
+
+      if (itemsError) throw itemsError;
+
+      // Delete owner.
+      const { error: ownerError } = await supabase
+        .from("Owners_Table")
+        .delete()
+        .eq("student_id", owner.student_id);
+
+      if (ownerError) {
+        throw new Error(
+          "Linked items were deleted, but the owner could not be deleted. Refresh and check the records."
+        );
+      }
+
+      // Record the deletion.
+      await logAdminAction({
+        action: "Deleted Owner",
+        entityType: "owner",
+        entityId: owner.student_id,
+        details: {
+          owner_name: owner.name,
+          student_id: owner.student_id,
+          email: owner.owner_email,
+          contact: owner.contact,
+          deleted_items: (linkedItems || []).map((item) => ({
+            item_code: item.item_code,
+            item_name: item.item_name,
+          })),
+        },
+      });
+
+      setOwners((previous) =>
+        previous.filter((item) => item.student_id !== owner.student_id)
+      );
+
+      setDeleteTarget(null);
+      setNotice("Owner and linked items deleted.");
+    } catch (error) {
+      console.error("Could not delete owner:", error);
+      setNotice(error.message || "Could not delete this owner.");
+    } finally {
+      setDeletingOwner(false);
     }
-    setOwners(rows=>rows.filter(o=>o.student_id!==id));
-    setNotice("Owner and linked items deleted.");
   }
 
   return <AdminShell>
@@ -175,5 +263,21 @@ export default function OwnersPage(){
         </div>}
       </section>
     </div>
+
+    <ConfirmModal
+      open={!!deleteTarget}
+      title="Delete this owner?"
+      message={
+        deleteTarget
+          ? `You are about to permanently delete ${deleteTarget.name} (Student ID: ${deleteTarget.student_id}) and all items linked to this owner. This cannot be undone.`
+          : ""
+      }
+      confirmText="Delete Owner"
+      cancelText="Keep Owner"
+      danger
+      busy={deletingOwner}
+      onCancel={() => !deletingOwner && setDeleteTarget(null)}
+      onConfirm={confirmRemoveOwner}
+    />
   </AdminShell>;
 }
