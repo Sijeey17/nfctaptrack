@@ -2856,3 +2856,218 @@ tbody tr:hover {
     transition: none !important;
   }
 }
+
+
+
+/* =========================================
+   NFC TAPTRACK - RESPONSIVE LOGIN PAGE
+========================================= */
+
+/* Make login screen adapt to available space */
+.login-screen {
+  min-height: 100vh;
+  min-height: 100svh;
+  width: 100%;
+  padding: 28px;
+}
+
+/* Prevent layout overflow */
+.login-layout {
+  width: min(990px, 100%);
+  min-width: 0;
+}
+
+.login-story,
+.login-form-wrap {
+  min-width: 0;
+}
+
+.login-form {
+  width: 100%;
+}
+
+.login-form .field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.login-form .field > div {
+  width: 100%;
+}
+
+/* TABLET */
+@media screen and (max-width: 800px) {
+  .login-screen {
+    padding: 22px;
+  }
+
+  .login-layout {
+    width: min(620px, 100%);
+    min-height: auto;
+    grid-template-columns: 1fr;
+  }
+
+  .login-story {
+    min-height: 300px;
+    padding: 30px;
+  }
+
+  .story-copy {
+    max-width: 480px;
+    margin-top: 38px;
+  }
+
+  .story-copy h1 {
+    font-size: 34px;
+  }
+
+  .story-foot {
+    margin-top: 28px;
+  }
+
+  .login-form-wrap {
+    padding: 38px 32px;
+  }
+
+  .login-form {
+    max-width: 430px;
+  }
+}
+
+/* MOBILE */
+@media screen and (max-width: 520px) {
+  .login-screen {
+    display: block;
+    padding: 14px;
+  }
+
+  .login-layout {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: auto;
+    border-radius: 14px;
+  }
+
+  .login-story {
+    min-height: auto;
+    padding: 24px 22px;
+  }
+
+  .login-story .brand {
+    gap: 10px;
+  }
+
+  .story-copy {
+    margin-top: 30px;
+  }
+
+  .story-copy .eyebrow {
+    font-size: 10px;
+  }
+
+  .story-copy h1 {
+    font-size: 29px;
+    line-height: 1.15;
+    letter-spacing: -0.8px;
+  }
+
+  .story-copy p {
+    font-size: 12px;
+    line-height: 1.7;
+    margin-bottom: 0;
+  }
+
+  .story-foot {
+    margin-top: 23px;
+    font-size: 10px;
+  }
+
+  .login-form-wrap {
+    width: 100%;
+    padding: 30px 22px;
+  }
+
+  .login-form {
+    max-width: 100%;
+  }
+
+  .login-form h2 {
+    font-size: 23px;
+  }
+
+  .login-form .page-subtitle {
+    font-size: 12px;
+    line-height: 1.6;
+    margin-bottom: 23px;
+  }
+
+  .login-form .field {
+    margin-bottom: 17px;
+  }
+
+  .login-form .field input {
+    height: 45px;
+    font-size: 13px;
+  }
+
+  .login-form .button {
+    height: 46px;
+    font-size: 13px;
+  }
+
+  .login-form .text-button {
+    font-size: 12px;
+  }
+}
+
+/* SMALL PHONES */
+@media screen and (max-width: 380px) {
+  .login-screen {
+    padding: 10px;
+  }
+
+  .login-story {
+    padding: 21px 18px;
+  }
+
+  .story-copy {
+    margin-top: 24px;
+  }
+
+  .story-copy h1 {
+    font-size: 26px;
+  }
+
+  .story-copy p {
+    font-size: 11px;
+  }
+
+  .login-form-wrap {
+    padding: 25px 18px;
+  }
+
+  .login-form h2 {
+    font-size: 21px;
+  }
+
+  .login-form .page-subtitle {
+    font-size: 11px;
+  }
+
+  .login-form .field input {
+    font-size: 12px;
+  }
+
+  .login-form > p:last-child {
+    font-size: 9px !important;
+  }
+}
+
+/* Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .login-layout,
+  .login-form .button {
+    transition: none !important;
+  }
+}
