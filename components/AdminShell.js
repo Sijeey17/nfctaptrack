@@ -12,6 +12,7 @@ import {
   FiActivity,
   FiMenu,
   FiX,
+  FiTrash2,
 } from "react-icons/fi";
 
 import supabase from "../lib/supabase";
@@ -235,6 +236,7 @@ export default function AdminShell({ children }) {
     ["/admin/dashboard", "Overview", <FiGrid key="grid" />],
     ["/admin/add-item", "Add item", <FiPackage key="package" />],
     ["/admin/owners", "Owners", <FiUsers key="users" />],
+    ["/admin/trash", "Trash", <FiTrash2 key="trash" />],
     ["/admin/logs", "Activity Logs", <FiActivity key="activity" />],
   ];
 
@@ -407,6 +409,8 @@ export default function AdminShell({ children }) {
                 ? "Owners"
                 : current.includes("add-item")
                 ? "Add item"
+                : current.includes("trash")
+                ? "Trash"
                 : current.includes("logs")
                 ? "Activity Logs"
                 : current.includes("edit")

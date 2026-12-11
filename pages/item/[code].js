@@ -45,6 +45,7 @@ export default function ItemPage() {
         .from("Items_Table")
         .select("*")
         .eq("item_code", code)
+        .eq("is_deleted", false)
         .maybeSingle();
 
       if (error || !data) {

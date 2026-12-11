@@ -34,6 +34,7 @@ export default async function handler(req, res) {
       .from("Items_Table")
       .select("item_code, item_name")
       .eq("item_code", item_code)
+      .eq("is_deleted", false)
       .maybeSingle();
 
     if (itemError || !item) {
