@@ -344,8 +344,8 @@ export default function AdminShell({ children }) {
               <span />
             </span>
           </button>
-
-          {/* Administrator profile */}
+          
+          {/* Administrator profile and sign out */}
           <div className="profile-row">
             <div className="avatar profile-avatar">
               {profile.avatarUrl && !avatarFailed ? (
@@ -365,8 +365,17 @@ export default function AdminShell({ children }) {
               </div>
               <div className="profile-role">Administrator</div>
             </div>
-          </div>
 
+            <button
+              type="button"
+              className="sidebar-signout-button"
+              onClick={() => setLogoutOpen(true)}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <FiLogOut />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -409,15 +418,6 @@ export default function AdminShell({ children }) {
 
           <div className="top-actions">
             <span className="top-date">NFC item management</span>
-
-            <button
-              type="button"
-              className="button button-quiet button-small"
-              onClick={() => setLogoutOpen(true)}
-            >
-              <FiLogOut />
-              <span>Sign out</span>
-            </button>
           </div>
 
         </header>

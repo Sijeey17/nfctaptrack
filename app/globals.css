@@ -3071,3 +3071,48 @@ tbody tr:hover {
     transition: none !important;
   }
 }
+
+
+
+/* ========================================
+   SIDEBAR PROFILE SIGN OUT BUTTON
+======================================== */
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.profile-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-signout-button {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sidebar-signout-button:hover {
+  background: #fee2e2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.sidebar-signout-button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
