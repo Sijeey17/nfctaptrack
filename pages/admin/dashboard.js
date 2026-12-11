@@ -106,8 +106,16 @@ export default function Dashboard() {
 
         const [itemsResult, ownersResult, notificationsResult, scansResult] =
           await Promise.all([
-            supabase.from("Items_Table").select("*").order("item_name"),
-            supabase.from("Owners_Table").select("*"),
+            supabase
+              .from("Items_Table")
+              .select("*")
+              .eq("is_deleted", false)
+              .order("item_name"),
+
+            supabase
+              .from("Owners_Table")
+              .select("*")
+              .eq("is_deleted", false),
             supabase
               .from("Notifications")
               .select("*")
@@ -340,45 +348,74 @@ export default function Dashboard() {
     setDeleteTarget(item);
   }
 
-  async function confirmDeleteItem() {
-    if (!deleteTarget || deletingItem) return;
+  
+async function confirmDeleteItem() {
+  if (!deleteTarget || deletingItem) return;
 
-    setDeletingItem(true);
+  setDeletingItem(true);
+  const item = deleteTarget;
 
-    const item = deleteTarget;
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
 
-    try {
-      const { error } = await supabase
-        .from("Items_Table")
-        .delete()
-        .eq("item_code", item.item_code);
-
-      if (error) throw error;
-
-      await logAdminAction({
-        action: "Deleted Item",
-        entityType: "item",
-        entityId: item.item_code,
-        itemCode: item.item_code,
-        details: {
-          item_name: item.item_name,
-          owner_id: item.owner_id,
-          previous_status: item.status,
-        },
-      });
-
-      setItems((previous) =>
-        previous.filter((row) => row.item_code !== item.item_code)
-      );
-
-      setDeleteTarget(null);
-    } catch (error) {
-      console.error("Could not delete item:", error);
-      alert("Unable to delete this item. Please try again.");
-    } finally {
-      setDeletingItem(false);
+    if (authError || !user) {
+      throw new Error("Your administrator session could not be verified.");
     }
+
+    const deletionBatchId = crypto.randomUUID();
+
+    const { data, error } = await supabase
+      .from("Items_Table")
+      .update({
+        is_deleted: true,
+        deleted_at: new Date().toISOString(),
+        deleted_by: user.email || "Unknown administrator",
+        deletion_batch_id: deletionBatchId,
+      })
+      .eq("item_code", item.item_code)
+      .eq("is_deleted", false)
+      .select("item_code");
+
+    if (error) throw error;
+
+    if (!data || data.length === 0) {
+      throw new Error("This item was not found or has already been deleted.");
+    }
+
+    const { error: logError } = await logAdminAction({
+      action: "Deleted Item",
+      entityType: "item",
+      entityId: item.item_code,
+      itemCode: item.item_code,
+      details: {
+        item_name: item.item_name,
+        owner_id: item.owner_id,
+        previous_status: item.status,
+        deletion_batch_id: deletionBatchId,
+        deletion_type: "soft_delete",
+      },
+    });
+
+    if (logError) {
+      console.error("Item deletion audit log failed:", logError);
+    }
+
+    setItems((previous) =>
+      previous.filter((row) => row.item_code !== item.item_code)
+    );
+
+    setDeleteTarget(null);
+  } catch (error) {
+    console.error("Could not move item to Trash:", error);
+    alert(error.message || "Unable to move this item to Trash.");
+  } finally {
+    setDeletingItem(false);
   }
+}
+
 
   async function copyLink() {
     if (!selected) return;
@@ -996,21 +1033,22 @@ export default function Dashboard() {
         </div>
       )}
 
-      <ConfirmModal
-        open={!!deleteTarget}
-        title="Delete this item?"
-        message={
-          deleteTarget
-            ? `You are about to permanently delete "${deleteTarget.item_name}" (Item Code: ${deleteTarget.item_code}). This cannot be undone.`
-            : ""
-        }
-        confirmText="Delete Item"
-        cancelText="Keep Item"
-        danger
-        busy={deletingItem}
-        onCancel={() => !deletingItem && setDeleteTarget(null)}
-        onConfirm={confirmDeleteItem}
-      />
+      
+    <ConfirmModal
+      open={!!deleteTarget}
+      title="Move this item to Trash?"
+      message={
+        deleteTarget
+          ? `Move "${deleteTarget.item_name}" (Item Code: ${deleteTarget.item_code}) to Trash? You can restore it later.`
+          : ""
+      }
+      confirmText="Move to Trash"
+      cancelText="Cancel"
+      danger
+      busy={deletingItem}
+      onCancel={() => !deletingItem && setDeleteTarget(null)}
+      onConfirm={confirmDeleteItem}
+    />
     </AdminShell>
   );
 }

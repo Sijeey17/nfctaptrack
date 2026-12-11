@@ -26,7 +26,7 @@ export default function OwnersPage(){
     if(!user){router.push("/login");
       return;
     }
-    const {data,error}=await supabase.from("Owners_Table").select("*");
+    const { data, error } = await supabase.from("Owners_Table").select("*").eq("is_deleted", false);
     if(error)setNotice("Could not load owners.");
     else setOwners(data||[]);
   })();},[router]);
@@ -81,7 +81,16 @@ export default function OwnersPage(){
     
     setNotice(editingId?"Owner details updated.":"Owner added to the directory.");
     clear();
-    const {data}=await supabase.from("Owners_Table").select("*");setOwners(data||[]);
+    const { data, error } = await supabase
+      .from("Owners_Table")
+      .select("*")
+      .eq("is_deleted", false);
+
+    if (error) {
+      console.error("Could not refresh owners:", error);
+    } else {
+      setOwners(data || []);
+    }
   }
 
   function edit(o){setEditingId(o.student_id);
@@ -101,44 +110,74 @@ export default function OwnersPage(){
     }
   }
 
+  
   async function confirmRemoveOwner() {
     if (!deleteTarget || deletingOwner) return;
 
     setDeletingOwner(true);
 
     const owner = deleteTarget;
+    const deletionBatchId = crypto.randomUUID();
+    const deletedAt = new Date().toISOString();
+
+    let linkedItemsUpdated = false;
 
     try {
-      // First, retrieve linked items for the audit record.
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Your administrator session could not be verified.");
+      }
+
+      // Get the owner's currently active items.
       const { data: linkedItems, error: lookupError } = await supabase
         .from("Items_Table")
-        .select("item_code, item_name")
-        .eq("owner_id", owner.student_id);
+        .select("item_code, item_name, status, owner_id")
+        .eq("owner_id", owner.student_id)
+        .eq("is_deleted", false);
 
       if (lookupError) throw lookupError;
 
-      // Delete linked items.
+      // Move linked items to Trash using the same batch ID.
       const { error: itemsError } = await supabase
         .from("Items_Table")
-        .delete()
-        .eq("owner_id", owner.student_id);
+        .update({
+          is_deleted: true,
+          deleted_at: deletedAt,
+          deleted_by: user.email || "Unknown administrator",
+          deletion_batch_id: deletionBatchId,
+        })
+        .eq("owner_id", owner.student_id)
+        .eq("is_deleted", false);
 
       if (itemsError) throw itemsError;
 
-      // Delete owner.
-      const { error: ownerError } = await supabase
-        .from("Owners_Table")
-        .delete()
-        .eq("student_id", owner.student_id);
+      linkedItemsUpdated = true;
 
-      if (ownerError) {
-        throw new Error(
-          "Linked items were deleted, but the owner could not be deleted. Refresh and check the records."
-        );
+      // Move the owner to Trash.
+      const { data: updatedOwner, error: ownerError } = await supabase
+        .from("Owners_Table")
+        .update({
+          is_deleted: true,
+          deleted_at: deletedAt,
+          deleted_by: user.email || "Unknown administrator",
+          deletion_batch_id: deletionBatchId,
+        })
+        .eq("student_id", owner.student_id)
+        .eq("is_deleted", false)
+        .select("student_id");
+
+      if (ownerError) throw ownerError;
+
+      if (!updatedOwner || updatedOwner.length === 0) {
+        throw new Error("Owner was not found or has already been deleted.");
       }
 
-      // Record the deletion.
-      await logAdminAction({
+      // Record the owner deletion and affected items.
+      const { error: logError } = await logAdminAction({
         action: "Deleted Owner",
         entityType: "owner",
         entityId: owner.student_id,
@@ -148,22 +187,55 @@ export default function OwnersPage(){
           student_id: owner.student_id,
           email: owner.owner_email,
           contact: owner.contact,
+          deletion_type: "soft_delete",
+          deletion_batch_id: deletionBatchId,
           deleted_items: (linkedItems || []).map((item) => ({
             item_code: item.item_code,
             item_name: item.item_name,
+            previous_status: item.status,
           })),
         },
       });
+
+      if (logError) {
+        console.error("Owner deletion audit log failed:", logError);
+      }
 
       setOwners((previous) =>
         previous.filter((item) => item.student_id !== owner.student_id)
       );
 
       setDeleteTarget(null);
-      setNotice("Owner and linked items deleted.");
+      setNotice(
+        `Owner moved to Trash along with ${(linkedItems || []).length} linked item(s).`
+      );
     } catch (error) {
-      console.error("Could not delete owner:", error);
-      setNotice(error.message || "Could not delete this owner.");
+      console.error("Could not move owner to Trash:", error);
+
+      // Roll back the linked items if the owner update failed.
+      if (linkedItemsUpdated) {
+        const { error: rollbackError } = await supabase
+          .from("Items_Table")
+          .update({
+            is_deleted: false,
+            deleted_at: null,
+            deleted_by: null,
+            deletion_batch_id: null,
+          })
+          .eq("deletion_batch_id", deletionBatchId);
+
+        if (rollbackError) {
+          console.error("Could not roll back linked items:", rollbackError);
+
+          setNotice(
+            "The owner deletion failed and some linked items may still be in Trash. Please check the records."
+          );
+        } else {
+          setNotice(error.message || "Could not move this owner to Trash.");
+        }
+      } else {
+        setNotice(error.message || "Could not move this owner to Trash.");
+      }
     } finally {
       setDeletingOwner(false);
     }
@@ -219,7 +291,7 @@ export default function OwnersPage(){
           <ul>
             <li>Search by name, ID, email, or phone.</li>
             <li>Updating an owner keeps linked items connected.</li>
-            <li>Deleting an owner also removes their linked item records.</li>
+            <li>Moving an owner to Trash also moves their active linked items. You can restore them later.</li>
           </ul>
         </aside>
       </div>
@@ -266,20 +338,22 @@ export default function OwnersPage(){
       </section>
     </div>
 
+    
     <ConfirmModal
       open={!!deleteTarget}
-      title="Delete this owner?"
+      title="Move this owner to Trash?"
       message={
         deleteTarget
-          ? `You are about to permanently delete ${deleteTarget.name} (Student ID: ${deleteTarget.student_id}) and all items linked to this owner. This cannot be undone.`
+          ? `Move ${deleteTarget.name} (Student ID: ${deleteTarget.student_id}) and all currently active items linked to this owner to Trash? You can restore them later.`
           : ""
       }
-      confirmText="Delete Owner"
-      cancelText="Keep Owner"
+      confirmText="Move to Trash"
+      cancelText="Cancel"
       danger
       busy={deletingOwner}
       onCancel={() => !deletingOwner && setDeleteTarget(null)}
       onConfirm={confirmRemoveOwner}
     />
+
   </AdminShell>;
 }
