@@ -1,4 +1,4 @@
-
+import ConfirmModal from "../../components/ConfirmModal";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import supabase from "../../lib/supabase";
 import AdminShell from "../../components/AdminShell";
@@ -13,6 +13,7 @@ export default function TrashPage() {
   const [busyKey, setBusyKey] = useState(null);
   const [notice, setNotice] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [confirmRequest, setConfirmRequest] = useState(null);
 
   const loadTrash = useCallback(async () => {
     setLoading(true);
@@ -97,14 +98,6 @@ export default function TrashPage() {
   }
 
   async function restoreItem(item) {
-    if (
-      !window.confirm(
-        `Restore "${item.item_name}" (${item.item_code})?`
-      )
-    ) {
-      return;
-    }
-
     const key = `item-${item.item_code}`;
     setBusyKey(key);
     setNotice("");
@@ -174,14 +167,6 @@ export default function TrashPage() {
       setErrorMessage(
         "This owner has no deletion batch ID. Automatic linked-item restoration is unavailable. Please check this record before restoring it."
       );
-      return;
-    }
-
-    if (
-      !window.confirm(
-        `Restore ${owner.name} (${owner.student_id}) and all items moved to Trash with this owner?`
-      )
-    ) {
       return;
     }
 
@@ -309,16 +294,6 @@ export default function TrashPage() {
   
   // Permanently delete one trashed item.
   async function permanentlyDeleteItem(item) {
-    const confirmed = window.confirm(
-      `PERMANENTLY DELETE "${item.item_name}" (${item.item_code})?\n\nThis action cannot be undone.`
-    );
-
-    if (!confirmed) return;
-
-    setBusyKey(`delete-item-${item.item_code}`);
-    setNotice("");
-    setErrorMessage("");
-
     try {
       const { data: { user }, error: authError } =
         await supabase.auth.getUser();
@@ -351,12 +326,6 @@ export default function TrashPage() {
 
   // Permanently delete an owner and their trashed linked items.
   async function permanentlyDeleteOwner(owner) {
-    const confirmed = window.confirm(
-      `PERMANENTLY DELETE OWNER "${owner.name}" (${owner.student_id})?\n\nAll trashed items linked to this owner will also be permanently deleted.\n\nThis action cannot be undone.`
-    );
-
-    if (!confirmed) return;
-
     setBusyKey(`delete-owner-${owner.student_id}`);
     setNotice("");
     setErrorMessage("");
@@ -397,12 +366,6 @@ export default function TrashPage() {
       setNotice("Trash is already empty.");
       return;
     }
-
-    const confirmed = window.confirm(
-      `EMPTY TRASH?\n\nThis will attempt to permanently delete:\n- ${deletedOwners.length} owner(s)\n- ${deletedItems.length} item(s)\n\nLinked trashed items will be handled with their owners. Owners with active linked items cannot be deleted.\n\nThis action cannot be undone.`
-    );
-
-    if (!confirmed) return;
 
     setBusyKey("empty-trash");
     setNotice("");
@@ -480,6 +443,34 @@ export default function TrashPage() {
     }
   }
 
+  function requestConfirmation({
+    title,
+    message,
+    confirmText = "Confirm",
+    danger = true,
+    onConfirm,
+  }) {
+    setConfirmRequest({
+      title,
+      message,
+      confirmText,
+      danger,
+      onConfirm,
+    });
+  }
+
+  async function handleModalConfirm() {
+    if (!confirmRequest?.onConfirm || busyKey) return;
+
+    await confirmRequest.onConfirm();
+    setConfirmRequest(null);
+  }
+
+  function closeConfirmModal() {
+    if (busyKey) return;
+    setConfirmRequest(null);
+  }
+
   return (
     <AdminShell>
       <div className="trash-page">
@@ -497,7 +488,15 @@ export default function TrashPage() {
             <button
               type="button"
               className="trash-empty-trash-button"
-              onClick={emptyTrash}
+              onClick={() =>
+                requestConfirmation({
+                  title: "Empty Trash?",
+                  message: `You are about to permanently delete ${deletedOwners.length} owner(s) and ${deletedItems.length} trashed item(s). Linked items will be handled with their owners. Owners with active linked items cannot be deleted. This action cannot be undone.`,
+                  confirmText: "Empty Trash",
+                  danger: true,
+                  onConfirm: emptyTrash,
+                })
+              }
               disabled={
                 loading ||
                 !!busyKey ||
@@ -633,7 +632,15 @@ export default function TrashPage() {
                                 type="button"
                                 className="trash-restore-button"
                                 disabled={!!busyKey}
-                                onClick={() => restoreItem(item)}
+                                onClick={() =>
+                                  requestConfirmation({
+                                    title: "Restore Item?",
+                                    message: `Are you sure you want to restore "${item.item_name}" (${item.item_code})?`,
+                                    confirmText: "Restore Item",
+                                    danger: false,
+                                    onConfirm: () => restoreItem(item),
+                                  })
+                                }
                               >
                                 {busyKey === key ? "Restoring..." : "↶ Restore"}
                               </button>
@@ -642,7 +649,15 @@ export default function TrashPage() {
                                 type="button"
                                 className="trash-permanent-button"
                                 disabled={!!busyKey}
-                                onClick={() => permanentlyDeleteItem(item)}
+                                onClick={() =>
+                                  requestConfirmation({
+                                    title: "Permanently Delete Item?",
+                                    message: `You are about to permanently delete "${item.item_name}" (${item.item_code}). This action cannot be undone.`,
+                                    confirmText: "Delete Permanently",
+                                    danger: true,
+                                    onConfirm: () => permanentlyDeleteItem(item),
+                                  })
+                                }
                               >
                                 {busyKey === `delete-item-${item.item_code}`
                                   ? "Deleting..."
@@ -698,7 +713,15 @@ export default function TrashPage() {
                               type="button"
                               className="trash-restore-button"
                               disabled={!!busyKey}
-                              onClick={() => restoreOwner(owner)}
+                              onClick={() =>
+                                requestConfirmation({
+                                  title: "Restore Owner?",
+                                  message: `Restore ${owner.name} (${owner.student_id}) and all items included in this owner's original deletion batch?`,
+                                  confirmText: "Restore Owner",
+                                  danger: false,
+                                  onConfirm: () => restoreOwner(owner),
+                                })
+                              }
                             >
                               {busyKey === key ? "Restoring..." : "↶ Restore"}
                             </button>
@@ -707,7 +730,15 @@ export default function TrashPage() {
                               type="button"
                               className="trash-permanent-button"
                               disabled={!!busyKey}
-                              onClick={() => permanentlyDeleteOwner(owner)}
+                              onClick={() =>
+                                requestConfirmation({
+                                  title: "Permanently Delete Owner?",
+                                  message: `Permanently delete ${owner.name} (${owner.student_id}) and all their linked trashed items? This action cannot be undone.`,
+                                  confirmText: "Delete Permanently",
+                                  danger: true,
+                                  onConfirm: () => permanentlyDeleteOwner(owner),
+                                })
+                              }
                             >
                               {busyKey === `delete-owner-${owner.student_id}`
                                 ? "Deleting..."
@@ -730,6 +761,16 @@ export default function TrashPage() {
           its owner.
         </p>
       </div>
-    </AdminShell>
+      <ConfirmModal
+          open={!!confirmRequest}
+          title={confirmRequest?.title}
+          message={confirmRequest?.message}
+          confirmText={confirmRequest?.confirmText}
+          danger={confirmRequest?.danger}
+          busy={!!busyKey}
+          onConfirm={handleModalConfirm}
+          onCancel={closeConfirmModal}
+        />
+      </AdminShell>
   );
 }
