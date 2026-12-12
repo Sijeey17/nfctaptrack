@@ -3697,3 +3697,292 @@ tbody tr:hover {
     overflow-x: auto;
   }
 }
+
+
+/* =========================================
+   NFC TAPTRACK - CONSISTENT LIGHT & DARK THEME
+========================================= */
+
+/* DARK MODE */
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+
+  --ink: #e8f0eb;
+  --muted: #a2b3a8;
+  --line: #2b4034;
+  --paper: #17291f;
+  --canvas: #0d1912;
+  --green: #27a875;
+  --green-dark: #75d5a5;
+  --mint: #1d3a2a;
+  --shadow: 0 14px 36px rgba(0,0,0,.22);
+
+  --surface-soft: #1b3024;
+  --surface-input: #122219;
+  --text-primary: #e8f0eb;
+  --text-secondary: #a2b3a8;
+}
+
+/* LIGHT MODE */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --ink: #17251f;
+  --muted: #65766b;
+  --line: #dce8df;
+  --paper: #fdfefc;
+  --canvas: #f1f6f1;
+  --green: #18734c;
+  --green-dark: #105d3d;
+  --mint: #e4f2e8;
+  --shadow: 0 12px 35px rgba(27,53,39,.06);
+
+  --surface-soft: #edf5ef;
+  --surface-input: #ffffff;
+  --text-primary: #17251f;
+  --text-secondary: #65766b;
+}
+
+/* GENERAL TEXT AND SURFACES */
+body {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.sidebar,
+.topbar,
+.stat-card,
+.panel,
+.form-card,
+.owner-card,
+.modal,
+.public-card,
+.login-layout {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.page-title,
+.panel-title,
+.stat-value,
+.item-name,
+.form-card h2,
+.owner-card h3 {
+  color: var(--ink);
+}
+
+.page-subtitle,
+.panel-description,
+.stat-note,
+.cell-sub,
+.crumb,
+.top-date {
+  color: var(--muted);
+}
+
+/* BUTTONS */
+.button:not(.button-primary) {
+  background: var(--surface-soft);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.button-primary {
+  background: var(--green);
+  color: #fff;
+}
+
+/* INPUTS */
+.field input,
+.field select,
+.search-box input {
+  background: var(--surface-input);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.field label {
+  color: var(--ink);
+}
+
+input::placeholder {
+  color: var(--muted);
+}
+
+/* TABLES */
+th {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+td {
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+tbody tr:hover {
+  background: var(--surface-soft);
+}
+
+/* DASHBOARD CARDS */
+.dashboard-action-card,
+.dashboard-nfc-item-details,
+.dashboard-browser-alert {
+  background: var(--surface-soft);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.dashboard-activity-item,
+.dashboard-notification-item {
+  border-color: var(--line);
+}
+
+/* SCAN HISTORY */
+.scan-map-wrapper,
+.scan-mobile-card {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.scan-map-heading h3,
+.scan-mobile-item h3 {
+  color: var(--ink);
+}
+
+.scan-map-heading p,
+.scan-mobile-label,
+.scan-history-privacy {
+  color: var(--muted);
+}
+
+.scan-map-empty {
+  background: var(--surface-soft);
+}
+
+.scan-map-empty h3,
+.scan-mobile-detail strong {
+  color: var(--ink);
+}
+
+.scan-mobile-card-top {
+  border-color: var(--line);
+}
+
+/* TRASH PAGE - REMOVE FORCED DARK COLORS */
+.trash-page .trash-summary-card,
+.trash-page .trash-content,
+.trash-page .trash-content-heading,
+.trash-page .trash-table-wrap,
+.trash-page .trash-table,
+.trash-page .trash-table tbody tr {
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+
+.trash-page .trash-content-heading h2,
+.trash-page .trash-table td strong {
+  color: var(--ink) !important;
+}
+
+.trash-page .trash-content-heading p,
+.trash-page .trash-summary-card span,
+.trash-page .trash-footnote {
+  color: var(--muted) !important;
+}
+
+.trash-page .trash-table thead,
+.trash-page .trash-table tbody tr:hover {
+  background: var(--surface-soft) !important;
+}
+
+.trash-page .trash-table th,
+.trash-page .trash-table td {
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+
+.trash-page .trash-search {
+  background: var(--surface-input) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+
+/* TRASH ACCENTS */
+.trash-page .trash-summary-card strong {
+  color: var(--green) !important;
+}
+
+.trash-page .trash-empty {
+  background: var(--surface-soft) !important;
+  color: var(--ink) !important;
+}
+
+.trash-page .trash-empty h3 {
+  color: var(--ink) !important;
+}
+
+.trash-page .trash-empty p {
+  color: var(--muted) !important;
+}
+
+/* INFO CARDS */
+.info-card {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.info-card p,
+.info-card li {
+  color: var(--muted);
+}
+
+/* MODALS */
+.modal {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.modal-close {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.link-field {
+  background: var(--surface-input);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+/* STATUS COLORS */
+.status-active,
+.status-found {
+  background: rgba(39,168,117,.15);
+  color: var(--green-dark);
+}
+
+.status-inactive {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+/* SMOOTH THEME TRANSITION */
+body,
+.sidebar,
+.topbar,
+.panel,
+.stat-card,
+.form-card,
+.owner-card,
+.button,
+.modal,
+.scan-map-wrapper,
+.scan-mobile-card {
+  transition:
+    background-color .2s ease,
+    color .2s ease,
+    border-color .2s ease;
+}
