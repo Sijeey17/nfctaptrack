@@ -3424,3 +3424,77 @@ tbody tr:hover {
     width: 100%;
   }
 }
+
+
+/* =====================================
+   TRASH - PERMANENT DELETE
+===================================== */
+
+.trash-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trash-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trash-permanent-button,
+.trash-empty-trash-button {
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: #dc3545;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.trash-permanent-button:hover,
+.trash-empty-trash-button:hover {
+  background: #b42332;
+  transform: translateY(-1px);
+}
+
+.trash-empty-trash-button {
+  padding: 11px 16px;
+}
+
+.trash-permanent-button:disabled,
+.trash-empty-trash-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.trash-notice {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .trash-heading-actions {
+    width: 100%;
+  }
+
+  .trash-heading-actions button {
+    flex: 1;
+  }
+
+  .trash-row-actions {
+    min-width: 145px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .trash-row-actions button {
+    width: 100%;
+  }
+}

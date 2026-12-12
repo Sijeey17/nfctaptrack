@@ -306,26 +306,216 @@ export default function TrashPage() {
       ? filteredItems.length
       : filteredOwners.length;
 
+  
+  // Permanently delete one trashed item.
+  async function permanentlyDeleteItem(item) {
+    const confirmed = window.confirm(
+      `PERMANENTLY DELETE "${item.item_name}" (${item.item_code})?\n\nThis action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    setBusyKey(`delete-item-${item.item_code}`);
+    setNotice("");
+    setErrorMessage("");
+
+    try {
+      const { data: { user }, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Administrator session could not be verified.");
+      }
+
+      const { error } = await supabase.rpc(
+        "permanently_delete_item",
+        { p_item_code: item.item_code }
+      );
+
+      if (error) throw error;
+
+      setNotice(
+        `${item.item_name} was permanently deleted. Its audit log was saved.`
+      );
+
+      await loadTrash();
+    } catch (error) {
+      console.error("Permanent item deletion error:", error);
+      setErrorMessage(
+        error.message || "Unable to permanently delete this item."
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  // Permanently delete an owner and their trashed linked items.
+  async function permanentlyDeleteOwner(owner) {
+    const confirmed = window.confirm(
+      `PERMANENTLY DELETE OWNER "${owner.name}" (${owner.student_id})?\n\nAll trashed items linked to this owner will also be permanently deleted.\n\nThis action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    setBusyKey(`delete-owner-${owner.student_id}`);
+    setNotice("");
+    setErrorMessage("");
+
+    try {
+      const { data: { user }, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Administrator session could not be verified.");
+      }
+
+      const { data, error } = await supabase.rpc(
+        "permanently_delete_owner",
+        { p_student_id: owner.student_id }
+      );
+
+      if (error) throw error;
+
+      setNotice(
+        `${owner.name} and ${data?.deleted_items_count ?? 0} linked trashed item(s) were permanently deleted.`
+      );
+
+      await loadTrash();
+    } catch (error) {
+      console.error("Permanent owner deletion error:", error);
+      setErrorMessage(
+        error.message || "Unable to permanently delete this owner."
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  // Empty both Trash sections.
+  async function emptyTrash() {
+    if (deletedItems.length === 0 && deletedOwners.length === 0) {
+      setNotice("Trash is already empty.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `EMPTY TRASH?\n\nThis will attempt to permanently delete:\n- ${deletedOwners.length} owner(s)\n- ${deletedItems.length} item(s)\n\nLinked trashed items will be handled with their owners. Owners with active linked items cannot be deleted.\n\nThis action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    setBusyKey("empty-trash");
+    setNotice("");
+    setErrorMessage("");
+
+    const failures = [];
+
+    try {
+      const { data: { user }, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Administrator session could not be verified.");
+      }
+
+      // Delete owners first. Their RPC also deletes linked trashed items.
+      for (const owner of deletedOwners) {
+        const { error } = await supabase.rpc(
+          "permanently_delete_owner",
+          { p_student_id: owner.student_id }
+        );
+
+        if (error) {
+          failures.push(
+            `${owner.name}: ${error.message}`
+          );
+        }
+      }
+
+      // Fetch remaining trashed items.
+      // This includes items belonging to owners that could not be deleted.
+      const { data: remainingItems, error: fetchError } =
+        await supabase
+          .from("Items_Table")
+          .select("item_code, item_name")
+          .eq("is_deleted", true);
+
+      if (fetchError) throw fetchError;
+
+      // Permanently delete remaining items individually.
+      for (const item of remainingItems || []) {
+        const { error } = await supabase.rpc(
+          "permanently_delete_item",
+          { p_item_code: item.item_code }
+        );
+
+        if (error) {
+          failures.push(
+            `${item.item_name} (${item.item_code}): ${error.message}`
+          );
+        }
+      }
+
+      await loadTrash();
+
+      if (failures.length > 0) {
+        setErrorMessage(
+          `Some records could not be deleted:\n${failures.join("\n")}`
+        );
+        setNotice("Trash cleanup finished with some records remaining.");
+      } else {
+        setNotice(
+          "Trash was successfully emptied. All permanent deletions were logged."
+        );
+      }
+    } catch (error) {
+      console.error("Empty Trash error:", error);
+      setErrorMessage(
+        error.message || "Unable to empty Trash."
+      );
+
+      await loadTrash();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   return (
     <AdminShell>
       <div className="trash-page">
+        
         <div className="trash-heading">
           <div>
             <p className="trash-eyebrow">RECORD MANAGEMENT</p>
             <h1>Trash</h1>
             <p className="trash-subtitle">
-              Restore items and owners that were previously moved to Trash.
+              Restore or permanently delete items and owners.
             </p>
           </div>
 
-          <button
-            type="button"
-            className="trash-refresh"
-            onClick={loadTrash}
-            disabled={loading || !!busyKey}
-          >
-            ↻ Refresh
-          </button>
+          <div className="trash-heading-actions">
+            <button
+              type="button"
+              className="trash-empty-trash-button"
+              onClick={emptyTrash}
+              disabled={
+                loading ||
+                !!busyKey ||
+                (deletedItems.length === 0 && deletedOwners.length === 0)
+              }
+            >
+              {busyKey === "empty-trash" ? "Emptying..." : "Empty Trash"}
+            </button>
+
+            <button
+              type="button"
+              className="trash-refresh"
+              onClick={loadTrash}
+              disabled={loading || !!busyKey}
+            >
+              ↻ Refresh
+            </button>
+          </div>
         </div>
 
         <div className="trash-summary">
@@ -438,14 +628,27 @@ export default function TrashPage() {
                           <td>{formatDate(item.deleted_at)}</td>
                           <td>{item.deleted_by || "Unknown"}</td>
                           <td>
-                            <button
-                              type="button"
-                              className="trash-restore-button"
-                              disabled={!!busyKey}
-                              onClick={() => restoreItem(item)}
-                            >
-                              {busyKey === key ? "Restoring..." : "↶ Restore"}
-                            </button>
+                            <div className="trash-row-actions">
+                              <button
+                                type="button"
+                                className="trash-restore-button"
+                                disabled={!!busyKey}
+                                onClick={() => restoreItem(item)}
+                              >
+                                {busyKey === key ? "Restoring..." : "↶ Restore"}
+                              </button>
+
+                              <button
+                                type="button"
+                                className="trash-permanent-button"
+                                disabled={!!busyKey}
+                                onClick={() => permanentlyDeleteItem(item)}
+                              >
+                                {busyKey === `delete-item-${item.item_code}`
+                                  ? "Deleting..."
+                                  : "Delete Permanently"}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -490,14 +693,27 @@ export default function TrashPage() {
                         <td>{formatDate(owner.deleted_at)}</td>
                         <td>{owner.deleted_by || "Unknown"}</td>
                         <td>
-                          <button
-                            type="button"
-                            className="trash-restore-button"
-                            disabled={!!busyKey}
-                            onClick={() => restoreOwner(owner)}
-                          >
-                            {busyKey === key ? "Restoring..." : "↶ Restore"}
-                          </button>
+                          <div className="trash-row-actions">
+                            <button
+                              type="button"
+                              className="trash-restore-button"
+                              disabled={!!busyKey}
+                              onClick={() => restoreOwner(owner)}
+                            >
+                              {busyKey === key ? "Restoring..." : "↶ Restore"}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="trash-permanent-button"
+                              disabled={!!busyKey}
+                              onClick={() => permanentlyDeleteOwner(owner)}
+                            >
+                              {busyKey === `delete-owner-${owner.student_id}`
+                                ? "Deleting..."
+                                : "Delete Permanently"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
