@@ -286,7 +286,7 @@ export default function AdminShell({ children }) {
           </span>
 
           <span>
-            <span className="brand-name">TapTrack</span>
+            <span className="brand-name">NFC TapTrack</span>
             <span className="brand-caption" style={{ display: "block" }}>
               Campus lost &amp; found
             </span>
