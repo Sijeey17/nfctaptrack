@@ -3498,3 +3498,202 @@ tbody tr:hover {
     width: 100%;
   }
 }
+
+
+/* Recent NFC Activity spacing */
+.dashboard-activity-item {
+  padding-left: 18px;
+  padding-right: 18px;
+  gap: 16px;
+}
+
+.dashboard-activity-icon {
+  flex-shrink: 0;
+  margin-left: 0;
+}
+
+.dashboard-activity-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.dashboard-activity-meta {
+  flex-shrink: 0;
+}
+
+/* Recent scan pagination */
+.dashboard-scan-pagination {
+  padding: 14px 18px;
+  border-top: 1px solid var(--border-color, #263a32);
+}
+
+@media (max-width: 600px) {
+  .dashboard-activity-item {
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .dashboard-activity-meta {
+    max-width: 42%;
+  }
+
+  .dashboard-scan-pagination {
+    padding: 14px 12px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+
+/* =========================================
+   NFC TAPTRACK - TRASH PAGE DARK THEME
+========================================= */
+
+/* Main summary cards */
+.trash-page .trash-summary-card {
+  background: #172a22 !important;
+  border: 1px solid #294438;
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.trash-page .trash-summary-card span {
+  color: #a7b8ae !important;
+}
+
+.trash-page .trash-summary-card strong {
+  color: #35b58a !important;
+}
+
+/* Main Trash content panel */
+.trash-page .trash-content {
+  background: #14251e !important;
+  border: 1px solid #294438;
+  border-radius: 14px;
+  color: #e2ede6;
+  box-shadow: none;
+}
+
+/* Content panel heading */
+.trash-page .trash-content-heading {
+  background: #172a22 !important;
+  border-bottom: 1px solid #294438 !important;
+  color: #e2ede6;
+}
+
+.trash-page .trash-content-heading h2 {
+  color: #e2ede6 !important;
+}
+
+.trash-page .trash-content-heading p {
+  color: #91a69a !important;
+}
+
+/* Empty state */
+.trash-page .trash-empty {
+  background: #14251e !important;
+  color: #dce9e1 !important;
+  min-height: 200px;
+}
+
+.trash-page .trash-empty h3 {
+  color: #dce9e1 !important;
+}
+
+.trash-page .trash-empty p {
+  color: #91a69a !important;
+}
+
+.trash-page .trash-empty-icon {
+  color: #35b58a !important;
+  background: rgba(53, 181, 138, 0.10);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+/* Tables */
+.trash-page .trash-table-wrap {
+  background: #14251e !important;
+}
+
+.trash-page .trash-table {
+  background: #14251e !important;
+  color: #dce9e1 !important;
+}
+
+.trash-page .trash-table thead {
+  background: #1a3026 !important;
+}
+
+.trash-page .trash-table th {
+  color: #a7b8ae !important;
+  border-bottom: 1px solid #294438 !important;
+}
+
+.trash-page .trash-table td {
+  color: #c5d5ca !important;
+  border-bottom: 1px solid #263c31 !important;
+}
+
+.trash-page .trash-table tbody tr {
+  background: #14251e !important;
+}
+
+.trash-page .trash-table tbody tr:hover {
+  background: #1a3026 !important;
+}
+
+.trash-page .trash-table td strong {
+  color: #e2ede6 !important;
+}
+
+.trash-page .trash-table td small {
+  color: #91a69a !important;
+}
+
+/* Search field */
+.trash-page .trash-search {
+  background: #172a22 !important;
+  color: #e2ede6 !important;
+  border: 1px solid #355344 !important;
+}
+
+.trash-page .trash-search::placeholder {
+  color: #81978a !important;
+}
+
+.trash-page .trash-search:focus {
+  border-color: #35b58a !important;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(53, 181, 138, 0.12);
+}
+
+/* Footnote */
+.trash-page .trash-footnote {
+  color: #91a69a !important;
+}
+
+/* Notifications */
+.trash-page .trash-notice.success {
+  background: rgba(53, 181, 138, 0.12) !important;
+  color: #63d5a9 !important;
+  border: 1px solid rgba(53, 181, 138, 0.3);
+}
+
+.trash-page .trash-notice.error {
+  background: rgba(220, 80, 80, 0.12) !important;
+  color: #ff9999 !important;
+  border: 1px solid rgba(220, 80, 80, 0.3);
+}
+
+/* Keep the dark styling consistent on smaller screens */
+@media (max-width: 768px) {
+  .trash-page .trash-summary-card,
+  .trash-page .trash-content {
+    border-radius: 12px;
+  }
+
+  .trash-page .trash-table-wrap {
+    overflow-x: auto;
+  }
+}

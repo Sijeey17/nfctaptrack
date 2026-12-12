@@ -27,6 +27,7 @@ import supabase from "../../lib/supabase";
 import AdminShell from "../../components/AdminShell";
 
 const PAGE_SIZE = 10;
+const SCAN_PAGE_SIZE = 5;
 
 function formatDate(value) {
   if (!value) return "Unknown date";
@@ -70,6 +71,11 @@ export default function Dashboard() {
   const [notifications, setNotifications] = useState([]);
   const [recentScans, setRecentScans] = useState([]);
 
+  // Recent NFC Activity pagination
+  const [scanPage, setScanPage] = useState(1);
+  const [scanTotal, setScanTotal] = useState(0);
+
+  // Item Directory pagination
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [page, setPage] = useState(1);
@@ -80,10 +86,12 @@ export default function Dashboard() {
   const [notificationFilter, setNotificationFilter] = useState("All");
 
   const [browserPermission, setBrowserPermission] = useState("default");
+
   const [loading, setLoading] = useState(true);
   const [loadingNotifications, setLoadingNotifications] = useState(true);
   const [loadingScans, setLoadingScans] = useState(true);
 
+  // INITIALIZE DASHBOARD AND REALTIME LISTENERS
   useEffect(() => {
     let active = true;
     let notificationChannel;
@@ -104,7 +112,7 @@ export default function Dashboard() {
           return;
         }
 
-        const [itemsResult, ownersResult, notificationsResult, scansResult] =
+        const [itemsResult, ownersResult, notificationsResult] =
           await Promise.all([
             supabase
               .from("Items_Table")
@@ -116,17 +124,11 @@ export default function Dashboard() {
               .from("Owners_Table")
               .select("*")
               .eq("is_deleted", false),
+
             supabase
               .from("Notifications")
               .select("*")
               .order("created_at", { ascending: false }),
-            supabase
-              .from("NFC_Scans")
-              .select(
-                "id, item_code, item_name, scanned_at, location_status, latitude, longitude, accuracy_meters"
-              )
-              .order("scanned_at", { ascending: false })
-              .limit(5),
           ]);
 
         if (!active) return;
@@ -151,25 +153,19 @@ export default function Dashboard() {
         } else {
           setNotifications(notificationsResult.data || []);
         }
-
-        if (scansResult.error) {
-          console.error("Could not load recent scans:", scansResult.error);
-        } else {
-          setRecentScans(scansResult.data || []);
-        }
       } catch (error) {
         console.error("Dashboard initialization error:", error);
       } finally {
         if (active) {
           setLoading(false);
           setLoadingNotifications(false);
-          setLoadingScans(false);
         }
       }
     }
 
     initializeDashboard();
 
+    // REALTIME NOTIFICATIONS AND NFC SCANS
     notificationChannel = supabase
       .channel("admin-dashboard-realtime")
       .on(
@@ -186,7 +182,9 @@ export default function Dashboard() {
             const newNotification = payload.new;
 
             setNotifications((previous) => {
-              if (previous.some((item) => item.id === newNotification.id)) {
+              if (
+                previous.some((item) => item.id === newNotification.id)
+              ) {
                 return previous;
               }
 
@@ -201,7 +199,9 @@ export default function Dashboard() {
               new Notification("NFC TapTrack", {
                 body:
                   newNotification.message ||
-                  `New NFC scan: ${newNotification.item_name || "Unknown item"}`,
+                  `New NFC scan: ${
+                    newNotification.item_name || "Unknown item"
+                  }`,
               });
             }
           }
@@ -225,13 +225,15 @@ export default function Dashboard() {
         (payload) => {
           if (!active) return;
 
+          setScanPage(1);
+
           setRecentScans((previous) => {
             const updated = [
               payload.new,
               ...previous.filter((scan) => scan.id !== payload.new.id),
             ];
 
-            return updated.slice(0, 5);
+            return updated.slice(0, SCAN_PAGE_SIZE);
           });
         }
       )
@@ -246,12 +248,53 @@ export default function Dashboard() {
     };
   }, [router]);
 
+  // LOAD PAGINATED NFC SCANS
+  useEffect(() => {
+    let active = true;
+
+    async function loadRecentScans() {
+      setLoadingScans(true);
+
+      const from = (scanPage - 1) * SCAN_PAGE_SIZE;
+      const to = from + SCAN_PAGE_SIZE - 1;
+
+      const { data, error, count } = await supabase
+        .from("NFC_Scans")
+        .select(
+          "id, item_code, item_name, scanned_at, location_status, latitude, longitude, accuracy_meters",
+          { count: "exact" }
+        )
+        .order("scanned_at", { ascending: false })
+        .range(from, to);
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Could not load recent scans:", error);
+      } else {
+        setRecentScans(data || []);
+        setScanTotal(count || 0);
+      }
+
+      setLoadingScans(false);
+    }
+
+    loadRecentScans();
+
+    return () => {
+      active = false;
+    };
+  }, [scanPage]);
+
+  // DASHBOARD STATISTICS
   const lost = items.filter((item) => item.status === "Lost").length;
   const found = items.filter((item) => item.status === "Found").length;
+
   const unreadCount = notifications.filter(
     (notification) => !notification.is_read
   ).length;
 
+  // FILTER ITEMS
   const filteredItems = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -269,7 +312,11 @@ export default function Dashboard() {
     });
   }, [items, search, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  // ITEM DIRECTORY PAGINATION
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredItems.length / PAGE_SIZE)
+  );
 
   const currentPage = Math.min(page, totalPages);
 
@@ -278,6 +325,15 @@ export default function Dashboard() {
     currentPage * PAGE_SIZE
   );
 
+  // RECENT NFC ACTIVITY PAGINATION
+  const totalScanPages = Math.max(
+    1,
+    Math.ceil(scanTotal / SCAN_PAGE_SIZE)
+  );
+
+  const currentScanPage = Math.min(scanPage, totalScanPages);
+
+  // FILTER NOTIFICATIONS
   const filteredNotifications = useMemo(() => {
     if (notificationFilter === "Unread") {
       return notifications.filter((item) => !item.is_read);
@@ -290,10 +346,12 @@ export default function Dashboard() {
     return notifications;
   }, [notifications, notificationFilter]);
 
+  // RESET ITEM DIRECTORY PAGE WHEN FILTERS CHANGE
   useEffect(() => {
     setPage(1);
   }, [search, statusFilter]);
 
+  // MARK SINGLE NOTIFICATION AS READ
   async function markAsRead(id) {
     const { error } = await supabase
       .from("Notifications")
@@ -312,6 +370,7 @@ export default function Dashboard() {
     );
   }
 
+  // MARK ALL NOTIFICATIONS AS READ
   async function markAllAsRead() {
     const { error } = await supabase
       .from("Notifications")
@@ -328,6 +387,7 @@ export default function Dashboard() {
     );
   }
 
+  // ENABLE BROWSER NOTIFICATIONS
   async function enableBrowserNotifications() {
     if (typeof window === "undefined" || !("Notification" in window)) {
       alert("Your browser does not support notifications.");
@@ -344,79 +404,83 @@ export default function Dashboard() {
     }
   }
 
+  // DELETE ITEM
   function deleteItem(item) {
     setDeleteTarget(item);
   }
 
-  
-async function confirmDeleteItem() {
-  if (!deleteTarget || deletingItem) return;
+  async function confirmDeleteItem() {
+    if (!deleteTarget || deletingItem) return;
 
-  setDeletingItem(true);
-  const item = deleteTarget;
+    setDeletingItem(true);
+    const item = deleteTarget;
 
-  try {
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
 
-    if (authError || !user) {
-      throw new Error("Your administrator session could not be verified.");
+      if (authError || !user) {
+        throw new Error(
+          "Your administrator session could not be verified."
+        );
+      }
+
+      const deletionBatchId = crypto.randomUUID();
+
+      const { data, error } = await supabase
+        .from("Items_Table")
+        .update({
+          is_deleted: true,
+          deleted_at: new Date().toISOString(),
+          deleted_by: user.email || "Unknown administrator",
+          deletion_batch_id: deletionBatchId,
+        })
+        .eq("item_code", item.item_code)
+        .eq("is_deleted", false)
+        .select("item_code");
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        throw new Error(
+          "This item was not found or has already been deleted."
+        );
+      }
+
+      const { error: logError } = await logAdminAction({
+        action: "Deleted Item",
+        entityType: "item",
+        entityId: item.item_code,
+        itemCode: item.item_code,
+        details: {
+          item_name: item.item_name,
+          owner_id: item.owner_id,
+          previous_status: item.status,
+          deletion_batch_id: deletionBatchId,
+          deletion_type: "soft_delete",
+        },
+      });
+
+      if (logError) {
+        console.error("Item deletion audit log failed:", logError);
+      }
+
+      setItems((previous) =>
+        previous.filter((row) => row.item_code !== item.item_code)
+      );
+
+      setDeleteTarget(null);
+    } catch (error) {
+      console.error("Could not move item to Trash:", error);
+      alert(error.message || "Unable to move this item to Trash.");
+    } finally {
+      setDeletingItem(false);
     }
-
-    const deletionBatchId = crypto.randomUUID();
-
-    const { data, error } = await supabase
-      .from("Items_Table")
-      .update({
-        is_deleted: true,
-        deleted_at: new Date().toISOString(),
-        deleted_by: user.email || "Unknown administrator",
-        deletion_batch_id: deletionBatchId,
-      })
-      .eq("item_code", item.item_code)
-      .eq("is_deleted", false)
-      .select("item_code");
-
-    if (error) throw error;
-
-    if (!data || data.length === 0) {
-      throw new Error("This item was not found or has already been deleted.");
-    }
-
-    const { error: logError } = await logAdminAction({
-      action: "Deleted Item",
-      entityType: "item",
-      entityId: item.item_code,
-      itemCode: item.item_code,
-      details: {
-        item_name: item.item_name,
-        owner_id: item.owner_id,
-        previous_status: item.status,
-        deletion_batch_id: deletionBatchId,
-        deletion_type: "soft_delete",
-      },
-    });
-
-    if (logError) {
-      console.error("Item deletion audit log failed:", logError);
-    }
-
-    setItems((previous) =>
-      previous.filter((row) => row.item_code !== item.item_code)
-    );
-
-    setDeleteTarget(null);
-  } catch (error) {
-    console.error("Could not move item to Trash:", error);
-    alert(error.message || "Unable to move this item to Trash.");
-  } finally {
-    setDeletingItem(false);
   }
-}
 
-
+  // COPY NFC LINK
   async function copyLink() {
     if (!selected) return;
 
@@ -443,6 +507,7 @@ async function confirmDeleteItem() {
     setCopied(false);
   }
 
+  // ITEM STATUS BADGE
   function renderStatus(status) {
     const className =
       status === "Lost"
@@ -451,7 +516,11 @@ async function confirmDeleteItem() {
         ? "status-found"
         : "";
 
-    return <span className={`status-badge ${className}`}>{status || "Unknown"}</span>;
+    return (
+      <span className={`status-badge ${className}`}>
+        {status || "Unknown"}
+      </span>
+    );
   }
 
   return (
@@ -475,6 +544,7 @@ async function confirmDeleteItem() {
             >
               <FiBell />
               <span>Notifications</span>
+
               {unreadCount > 0 && (
                 <span className="dashboard-notification-count">
                   {unreadCount > 99 ? "99+" : unreadCount}
@@ -627,7 +697,8 @@ async function confirmDeleteItem() {
               <FiActivity />
               <strong>No NFC scans yet</strong>
               <span>
-                Once someone scans an NFC tag, the latest activity will appear here.
+                Once someone scans an NFC tag, the latest activity will appear
+                here.
               </span>
             </div>
           ) : (
@@ -653,9 +724,11 @@ async function confirmDeleteItem() {
 
                     <div className="dashboard-activity-main">
                       <strong>{scan.item_name || "Unnamed item"}</strong>
+
                       <span className="dashboard-activity-code">
                         Item Code: {scan.item_code || "—"}
                       </span>
+
                       <span className="dashboard-activity-date">
                         <FiClock /> {formatDate(scan.scanned_at)}
                       </span>
@@ -690,6 +763,47 @@ async function confirmDeleteItem() {
               })}
             </div>
           )}
+
+          {/* RECENT SCAN PAGINATION */}
+          {!loadingScans && scanTotal > 0 && (
+            <div className="pagination dashboard-pagination dashboard-scan-pagination">
+              <span>
+                Showing {(currentScanPage - 1) * SCAN_PAGE_SIZE + 1}–
+                {Math.min(currentScanPage * SCAN_PAGE_SIZE, scanTotal)} of{" "}
+                {scanTotal} scans
+              </span>
+
+              <div>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={currentScanPage <= 1}
+                  onClick={() =>
+                    setScanPage((value) => Math.max(1, value - 1))
+                  }
+                >
+                  Previous
+                </button>
+
+                <span className="dashboard-page-number">
+                  {currentScanPage} / {totalScanPages}
+                </span>
+
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={currentScanPage >= totalScanPages}
+                  onClick={() =>
+                    setScanPage((value) =>
+                      Math.min(totalScanPages, value + 1)
+                    )
+                  }
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* ITEM DIRECTORY */}
@@ -697,23 +811,28 @@ async function confirmDeleteItem() {
           <div className="panel-head dashboard-panel-heading">
             <div>
               <h2>Item Directory</h2>
-              <p>Search, manage, and generate NFC links for registered items.</p>
+              <p>
+                Search, manage, and generate NFC links for registered items.
+              </p>
             </div>
 
             <span className="dashboard-item-total">
-              {filteredItems.length} {filteredItems.length === 1 ? "item" : "items"}
+              {filteredItems.length}{" "}
+              {filteredItems.length === 1 ? "item" : "items"}
             </span>
           </div>
 
           <div className="dashboard-directory-toolbar">
             <div className="search-box dashboard-search">
               <FiSearch />
+
               <input
                 type="text"
                 placeholder="Search item name, code, or owner ID..."
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
+
               {search && (
                 <button
                   type="button"
@@ -728,7 +847,13 @@ async function confirmDeleteItem() {
 
             <div className="dashboard-status-filters">
               <FiFilter />
-              {["All", ...new Set(items.map((item) => item.status).filter(Boolean)),].map((status) => (
+
+              {[
+                "All",
+                ...new Set(
+                  items.map((item) => item.status).filter(Boolean)
+                ),
+              ].map((status) => (
                 <button
                   type="button"
                   key={status}
@@ -773,9 +898,11 @@ async function confirmDeleteItem() {
                         <td>
                           <strong>{item.item_name || "Unnamed item"}</strong>
                         </td>
+
                         <td>{item.item_code}</td>
                         <td>{item.owner_id || "—"}</td>
                         <td>{renderStatus(item.status)}</td>
+
                         <td>
                           <div className="dashboard-item-actions">
                             <button
@@ -784,7 +911,9 @@ async function confirmDeleteItem() {
                               title="Edit item"
                               onClick={() =>
                                 router.push(
-                                  `/admin/edit/${encodeURIComponent(item.item_code)}`
+                                  `/admin/edit/${encodeURIComponent(
+                                    item.item_code
+                                  )}`
                                 )
                               }
                             >
@@ -816,6 +945,7 @@ async function confirmDeleteItem() {
                 </table>
               </div>
 
+              {/* ITEM DIRECTORY PAGINATION */}
               <div className="pagination dashboard-pagination">
                 <span>
                   Showing {(currentPage - 1) * PAGE_SIZE + 1}–
@@ -828,7 +958,9 @@ async function confirmDeleteItem() {
                     type="button"
                     className="button button-secondary button-small"
                     disabled={currentPage <= 1}
-                    onClick={() => setPage((value) => Math.max(1, value - 1))}
+                    onClick={() =>
+                      setPage((value) => Math.max(1, value - 1))
+                    }
                   >
                     Previous
                   </button>
@@ -842,7 +974,9 @@ async function confirmDeleteItem() {
                     className="button button-secondary button-small"
                     disabled={currentPage >= totalPages}
                     onClick={() =>
-                      setPage((value) => Math.min(totalPages, value + 1))
+                      setPage((value) =>
+                        Math.min(totalPages, value + 1)
+                      )
                     }
                   >
                     Next
@@ -867,7 +1001,7 @@ async function confirmDeleteItem() {
               onClick={closeNfcLink}
               aria-label="Close"
             >
-              <FiX/>
+              <FiX />
             </button>
 
             <div className="dashboard-modal-icon">
@@ -880,6 +1014,7 @@ async function confirmDeleteItem() {
             <div className="dashboard-nfc-item-details">
               <span>Item Name</span>
               <strong>{selected.item_name}</strong>
+
               <span>Item Code</span>
               <strong>{selected.item_code}</strong>
             </div>
@@ -890,6 +1025,7 @@ async function confirmDeleteItem() {
                   ? `${window.location.origin}/item/${selected.item_code}`
                   : `/item/${selected.item_code}`}
               </span>
+
               <button type="button" onClick={copyLink}>
                 {copied ? <FiCheck /> : <FiLink />}
                 {copied ? "Copied!" : "Copy"}
@@ -905,7 +1041,10 @@ async function confirmDeleteItem() {
 
       {/* NOTIFICATION INBOX */}
       {inboxOpen && (
-        <div className="modal-overlay" onClick={() => setInboxOpen(false)}>
+        <div
+          className="modal-overlay"
+          onClick={() => setInboxOpen(false)}
+        >
           <div
             className="modal dashboard-inbox-modal"
             onClick={(event) => event.stopPropagation()}
@@ -933,7 +1072,8 @@ async function confirmDeleteItem() {
               <div>
                 <strong>Browser notifications</strong>
                 <span>
-                  Get alerts when new NFC scans are recorded while this dashboard is open.
+                  Get alerts when new NFC scans are recorded while this
+                  dashboard is open.
                 </span>
               </div>
 
@@ -1006,12 +1146,18 @@ async function confirmDeleteItem() {
 
                     <div className="dashboard-notification-copy">
                       <strong>
-                        {notification.item_name || "NFC Scan Notification"}
+                        {notification.item_name ||
+                          "NFC Scan Notification"}
                       </strong>
+
                       <p>
-                        {notification.message || "A new NFC scan was recorded."}
+                        {notification.message ||
+                          "A new NFC scan was recorded."}
                       </p>
-                      <span>{formatDate(notification.created_at)}</span>
+
+                      <span>
+                        {formatDate(notification.created_at)}
+                      </span>
                     </div>
 
                     {!notification.is_read && (
@@ -1033,22 +1179,24 @@ async function confirmDeleteItem() {
         </div>
       )}
 
-      
-    <ConfirmModal
-      open={!!deleteTarget}
-      title="Move this item to Trash?"
-      message={
-        deleteTarget
-          ? `Move "${deleteTarget.item_name}" (Item Code: ${deleteTarget.item_code}) to Trash? You can restore it later.`
-          : ""
-      }
-      confirmText="Move to Trash"
-      cancelText="Cancel"
-      danger
-      busy={deletingItem}
-      onCancel={() => !deletingItem && setDeleteTarget(null)}
-      onConfirm={confirmDeleteItem}
-    />
+      {/* DELETE CONFIRMATION */}
+      <ConfirmModal
+        open={!!deleteTarget}
+        title="Move this item to Trash?"
+        message={
+          deleteTarget
+            ? `Move "${deleteTarget.item_name}" (Item Code: ${deleteTarget.item_code}) to Trash? You can restore it later.`
+            : ""
+        }
+        confirmText="Move to Trash"
+        cancelText="Cancel"
+        danger
+        busy={deletingItem}
+        onCancel={() =>
+          !deletingItem && setDeleteTarget(null)
+        }
+        onConfirm={confirmDeleteItem}
+      />
     </AdminShell>
   );
 }
